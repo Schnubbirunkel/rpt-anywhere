@@ -44,6 +44,29 @@ def write_request(game: Game, logfile: str) -> str:
     return token
 
 
+# Steam's Remote Play captures a game's window through X11/XWayland (with the overlay
+# hooked into the game). A native Wayland window can't be captured – the guest sees
+# nothing or a frozen picture. So games started this way are pushed onto XWayland.
+X11_HINTS = {"SDL_VIDEODRIVER": "x11", "GDK_BACKEND": "x11", "QT_QPA_PLATFORM": "xcb",
+             "ELECTRON_OZONE_PLATFORM_HINT": "x11", "OZONE_PLATFORM": "x11",
+             "CLUTTER_BACKEND": "x11", "MOZ_ENABLE_WAYLAND": "0", "PROTON_ENABLE_WAYLAND": "0"}
+
+
+def force_x11(env: dict, game_env: dict) -> list[str]:
+    """Make toolkits use XWayland unless the game's own environment says otherwise.
+    Returns what was changed (for the log)."""
+    if not env.get("WAYLAND_DISPLAY") or not env.get("DISPLAY") or "WAYLAND_DISPLAY" in game_env:
+        return []
+    changed = []
+    for k, v in X11_HINTS.items():
+        if k not in game_env:
+            env[k] = v
+            changed.append(f"{k}={v}")
+    env.pop("WAYLAND_DISPLAY", None)        # toolkits without a hint fall back to X11, too
+    changed.append("WAYLAND_DISPLAY unset")
+    return changed
+
+
 def main(token: str) -> int:
     try:
         req = json.loads(request_path(token).read_text())
@@ -68,10 +91,13 @@ def main(token: str) -> int:
     env = dict(p.env)
     for k in ("RPTA_GAME_LD_PRELOAD", "RPTA_GAME_LD_LIBRARY_PATH"):
         env.pop(k, None)
+    x11 = force_x11(env, game.env or {})
     pid_path(token).write_text(str(os.getpid()))
     if logfile:
         try:
             fd = os.open(logfile, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+            if x11:
+                os.write(fd, f"# window: XWayland ({', '.join(x11)})\n".encode())
             os.write(fd, f"# started by Steam (temporary shortcut), pid {os.getpid()}\n"
                          f"# {' '.join(p.argv)}\n# cwd={p.cwd}\n\n".encode())
             os.dup2(fd, 1)

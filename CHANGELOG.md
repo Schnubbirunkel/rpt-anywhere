@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.2] – 2026-11-28
+
+### Changed
+- Games outside Steam are pushed onto XWayland under a Wayland session (`WAYLAND_DISPLAY` removed, `SDL_VIDEODRIVER=x11`, `QT_QPA_PLATFORM=xcb`, `GDK_BACKEND=x11`, `ELECTRON_OZONE_PLATFORM_HINT=x11`, …). Steam's Remote Play captures a game window through X11; a native Wayland window (e.g. Electron/Qt/SDL apps) can't be captured, so the guest got no picture. A game's own environment settings in the edit dialog take precedence; the game log shows what was changed.
+
 ## [0.7.1] – 2026-11-28
 
 ### Changed
