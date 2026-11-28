@@ -4,7 +4,7 @@
 # Two roles:
 #  * started normally (menu/terminal)  -> runs the GUI on the host
 #  * started by Steam through the donor game's launch option:
-#        "/path/rpt-anywhere" --donor # %command%
+#        "/path/rpt-anywhere" --donor -- %command%   (older: --donor # %command%)
 #    -> "donor placeholder": plain bash, works inside Steam's runtime/Proton
 #       container too. It starts the Python agent (stdlib only) which launches
 #       games as children of Steam and talks to the Steam API; without python3
@@ -64,6 +64,16 @@ if [ "$is_donor" = 1 ]; then
     } >"$LOG"
 
     rm -f "$DONOR/stop" "$DONOR/fallback"
+    # Steam's own launch command (launch option "… --donor -- %command%"): the agent can
+    # start Proton games through exactly this chain, only with another .exe
+    : >"$DONOR/steamcmd.tmp"
+    after=0
+    for a in "$@"; do
+        if [ "$after" = 1 ]; then printf '%s\0' "$a" >>"$DONOR/steamcmd.tmp"
+        elif [ "$a" = "--" ]; then after=1
+        fi
+    done
+    mv -f "$DONOR/steamcmd.tmp" "$DONOR/steamcmd"
     env -0 >"$DONOR/env.tmp" && mv -f "$DONOR/env.tmp" "$DONOR/env"
     echo "$$" >"$DONOR/pid"
     now >"$DONOR/stub.alive"

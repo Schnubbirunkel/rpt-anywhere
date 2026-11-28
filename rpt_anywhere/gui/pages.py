@@ -33,7 +33,7 @@ def launcher_path() -> str:
 
 
 def donor_launch_options() -> str:
-    return f'"{launcher_path()}" --donor # %command%'
+    return f'"{launcher_path()}" --donor -- %command%'
 
 
 def card(obj="Card") -> tuple[QFrame, QVBoxLayout]:
@@ -462,8 +462,9 @@ class SetupPage(QWidget):
         self.only_rpt.setChecked(True)
         self.only_rpt.toggled.connect(self._fill_donors)
         v1.addWidget(self.only_rpt)
-        self.only_native = QCheckBox(_('Nur native Linux-Spiele zeigen (empfohlen – bei Proton-Spielen als Donor kommt beim Gast oft kein Bild an)'))
-        self.only_native.setChecked(True)
+        self.only_native = QCheckBox(_('Nur native Linux-Spiele zeigen'))
+        self.only_native.setToolTip(_('Für Linux-Spiele außerhalb von Steam ein natives Donor-Spiel nehmen, für Windows-Spiele ein Proton-Donor-Spiel (mit der neuen Startoption startet Steam sie dann über seine eigene Proton-Kette).'))
+        self.only_native.setChecked(False)
         self.only_native.toggled.connect(self._fill_donors)
         v1.addWidget(self.only_native)
         self.only_installed = QCheckBox(_('Nur installierte Spiele zeigen'))

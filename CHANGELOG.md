@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.8] – 2026-11-28
+
+### Changed
+- **Windows games outside Steam run through Steam's own Proton launch chain** when the donor is a Proton game: the donor's launch option is now `"…/rpt-anywhere" --donor -- %command%` (instead of `# %command%`), so the agent gets Steam's complete command (runtime container, Proton, environment) and only swaps the donor's `.exe` for the game's, with the game's own prefix. Steam games through Proton (started by Steam itself) did reach guests, Proton games started by RPT Anywhere didn't – this starts them the same way. **Enter the new launch option once at the donor game** (Setup page).
+- Donor list: *Only show native Linux games* is off by default (native donor for Linux games, Proton donor for Windows games).
+
 ## [0.9.7] – 2026-11-28
 
 ### Fixed

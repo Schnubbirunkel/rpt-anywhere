@@ -834,8 +834,18 @@ class MainWindow(QMainWindow):
             fh.write(f"# {time.ctime()}\n# {' '.join(p.argv)}\n# cwd={p.cwd}\n"
                      "# " + _("gestartet von: {who}").format(who=_("Steam-Donor-Prozess") if st and p.where == "agent" else _("App (Host)")) + "\n\n")
         if st and p.where == "agent":
+            extra = {}
+            for i in range(1, len(p.argv)):
+                if p.argv[i] == "waitforexitandrun" and p.argv[i - 1].endswith("/proton"):
+                    # Proton game: the agent may run it through Steam's own launch chain of a
+                    # Proton donor (only the .exe is swapped) – then Steam captures the picture
+                    extra = {"proton_exe": p.argv[i + 1] if i + 1 < len(p.argv) else "",
+                             "proton_args": p.argv[i + 2:],
+                             "compat_data": (p.extra or {}).get("STEAM_COMPAT_DATA_PATH")
+                             or p.env.get("STEAM_COMPAT_DATA_PATH", "")}
+                    break
             self.link.send("launch", argv=p.argv, env=p.extra, cwd=p.cwd, log=str(logfile),
-                           game_id=g.id, name=g.name, summary=p.summary)
+                           game_id=g.id, name=g.name, summary=p.summary, **extra)
             self.host_game = None
             log.info(_('Spiel an Donor-Agent übergeben: %s | %s | cwd=%s'), g.name,
                      " ".join(p.argv), p.cwd)

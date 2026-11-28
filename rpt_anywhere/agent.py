@@ -78,6 +78,23 @@ INFRA = {"wineserver", "wineserver64", "winedevice.exe", "services.exe", "plugpl
 
 
 
+def steam_proton_chain() -> list[str]:
+    """Steam's launch command for a Proton donor up to and including
+    "<proton> waitforexitandrun" (from the launch option "… --donor -- %command%")."""
+    try:
+        raw = (DONOR_DIR / "steamcmd").read_bytes()
+    except OSError:
+        return []
+    parts = [p.decode(errors="replace") for p in raw.split(b"\0") if p]
+    # we already run under Steam's reaper / launch wrapper – don't nest them
+    while parts and os.path.basename(parts[0]) in ("reaper", "steam-launch-wrapper") and "--" in parts:
+        parts = parts[parts.index("--") + 1:]
+    for i in range(1, len(parts)):
+        if parts[i] == "waitforexitandrun" and parts[i - 1].endswith("/proton"):
+            return parts[:i + 1]
+    return []
+
+
 def become_subreaper() -> bool:
     """Orphaned grandchildren (games whose launcher exits, Wine helpers) are re-parented
     to us instead of init, so we can keep track of them – like Steam's own 'reaper'."""
@@ -278,10 +295,29 @@ class Agent:
         cwd = req.get("cwd") or None
         if cwd and not os.path.isdir(cwd):
             cwd = None
+        argv = list(req["argv"])
+        chain = steam_proton_chain()
+        if chain and req.get("proton_exe"):
+            # The donor is a Proton game and Steam handed us its complete launch command:
+            # start the game through exactly that chain (reaper, runtime container, Proton),
+            # only with this game's .exe – like Steam starts its own Proton games.
+            argv = chain + [req["proton_exe"], *[str(a) for a in req.get("proton_args") or []]]
+            cdata = req.get("compat_data") or ""
+            if cdata:
+                env["STEAM_COMPAT_DATA_PATH"] = cdata
+            env["STEAM_COMPAT_INSTALL_PATH"] = os.path.dirname(req["proton_exe"])
+            mounts = [m for m in env.get("STEAM_COMPAT_MOUNTS", "").split(":") if m]
+            for d in (os.path.dirname(req["proton_exe"]), cdata):
+                d = os.path.realpath(d) if d else ""
+                if d and not d.startswith(os.path.expanduser("~") + "/") and d not in mounts:
+                    mounts.append(d)
+            if mounts:
+                env["STEAM_COMPAT_MOUNTS"] = ":".join(mounts)
+            log(_("Steams eigene Proton-Startkette des Donors: {chain}").format(chain=" ".join(chain)))
         logp = req.get("log")
         out = open(logp, "ab") if logp else subprocess.DEVNULL
         try:
-            self.proc = subprocess.Popen(req["argv"], env=env, cwd=cwd, stdout=out, stderr=out,
+            self.proc = subprocess.Popen(argv, env=env, cwd=cwd, stdout=out, stderr=out,
                                          stdin=subprocess.DEVNULL, start_new_session=True)
         except OSError as e:
             log(_('Start fehlgeschlagen: {e}').format(e=e))
@@ -294,7 +330,7 @@ class Agent:
         self.running = {"game_id": req.get("game_id"), "name": req.get("name", "?"),
                         "pid": self.proc.pid, "started": time.time(),
                         "summary": req.get("summary", "")}
-        log(_('Spiel gestartet: {v0} pid={pid} argv={v2}').format(v0=req.get('name'), pid=self.proc.pid, v2=req['argv']))
+        log(_('Spiel gestartet: {v0} pid={pid} argv={v2}').format(v0=req.get('name'), pid=self.proc.pid, v2=argv))
         log(_("Overlay fürs Streaming: LD_PRELOAD={pre}, Vulkan-Layer={vk}, SteamGameId={gid}").format(
             pre=_("ja") if "gameoverlayrenderer" in env.get("LD_PRELOAD", "") else _("FEHLT"),
             vk=env.get("ENABLE_VK_LAYER_VALVE_steam_overlay_1", _("FEHLT")),
