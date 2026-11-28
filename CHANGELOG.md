@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.1] – 2026-11-28
+
+### Fixed
+- **Donor mode threw guests out with a PipeWire message:** Steam's *desktop streaming* switch was still on from an earlier screen share, so Steam tried to capture the whole desktop even for a real Steam game. It is now switched off for Steam games and donor games, and when Steam IPC starts while nothing is streamed.
+- `unknown command: nonsteam` when choosing *Through a donor game* in the settings.
+- Kisel: games in Kisel's prefixes are found too, also when the prefix folder was moved in Kisel's settings (`prefixesDir`) – not only games with a Kisel desktop shortcut.
+- Recomp Launcher: found anywhere in your home or on mounted drives (`/mnt`, `/media`, `/run/media`) and through its Steam shortcuts; its own apps folder setting is used. AppImages are made executable when started.
+
+### Added
+- *Import games → From a folder …*: a Recomp/GitHub Launcher folder, its apps folder, a Kisel prefix folder, a single Wine prefix or a folder with one game per subfolder.
+
 ## [0.9.0] – 2026-11-28
 
 ### Added

@@ -430,6 +430,61 @@ def _image_from_icon(icon: str) -> str:
         and os.path.exists(icon) else ""
 
 
+_JUNK = re.compile(r"(unins\d*|uninstall|setup|install|vcredist|vc_redist|dxsetup|dotnet|directx|"
+                   r"crash|report|launcherpatcher|ue4prereq|prereq|easyanticheat|eac|battleye|be_service|"
+                   r"redist|update|updater|helper|config|settings|cefprocess|webhelper|7z|unitycrashhandler)", re.I)
+_SKIP_DIRS = {"windows", "programdata", "users", "program files/common files",
+              "program files (x86)/common files", "program files/windows nt",
+              "program files (x86)/windows nt", "program files/internet explorer",
+              "program files (x86)/internet explorer", "program files/windows media player",
+              "program files (x86)/windows media player", "program files/microsoft.net",
+              "program files (x86)/microsoft.net", "program files (x86)/microsoft"}
+
+
+def windows_games_in(drive_c: Path) -> list[str]:
+    """Best guess for the games installed in a Wine prefix: per install folder the biggest
+    .exe that isn't an installer, redistributable or crash handler."""
+    if not drive_c.is_dir():
+        return []
+    best: dict[Path, tuple[int, str]] = {}
+    for root, dirs, files in os.walk(drive_c):
+        rel = Path(root).relative_to(drive_c)
+        low = str(rel).lower()
+        if low in _SKIP_DIRS or len(rel.parts) > 5:
+            dirs[:] = []
+            continue
+        dirs[:] = [d for d in dirs if f"{low}/{d.lower()}".lstrip("./") not in _SKIP_DIRS
+                   and d.lower() not in ("windows", "programdata", "users")]
+        for f in files:
+            if not f.lower().endswith(".exe") or _JUNK.search(f):
+                continue
+            p = Path(root) / f
+            parts = rel.parts
+            # install folder: drive_c/<X> or drive_c/Program Files*/<X>, drive_c/Games/<X>
+            if parts and parts[0].lower() in ("program files", "program files (x86)", "games", "gog games") and len(parts) > 1:
+                key = drive_c / parts[0] / parts[1]
+            elif parts:
+                key = drive_c / parts[0]
+            else:
+                continue
+            try:
+                size = p.stat().st_size
+            except OSError:
+                continue
+            if size < 200_000:
+                continue
+            if key not in best or size > best[key][0]:
+                best[key] = (size, str(p))
+    return [v[1] for v in best.values()]
+
+
+def _nice_name(exe: str, drive_c: Path) -> str:
+    rel = Path(exe).relative_to(drive_c).parts
+    folder = rel[1] if rel and rel[0].lower() in ("program files", "program files (x86)", "games", "gog games") \
+        and len(rel) > 2 else rel[0]
+    return re.sub(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Za-z])", " ", folder).replace("_", " ").strip()
+
+
 # =========================================================================== Faugus Launcher
 def import_faugus() -> ImportResult:
     res = ImportResult("Faugus Launcher")
@@ -491,7 +546,58 @@ def import_kisel() -> ImportResult:
                      workdir=str(Path(exe).parent) if exe else "", source=f"kisel:{f.name}",
                      image=_image_from_icon(e.get("Icon", "")))
             res.games.append(g)
+    # games installed inside Kisel's prefixes (its prefix folder can be moved in the settings)
+    have = {Path(g.workdir) for g in res.games if g.workdir}
+    for prefix in kisel_prefixes():
+        res.found = True
+        for exe in windows_games_in(prefix / "drive_c"):
+            if Path(exe).parent in have:
+                continue
+            have.add(Path(exe).parent)
+            res.games.append(Game(name=_nice_name(exe, prefix / "drive_c"), runner="command",
+                                  exe=kisel_command(str(prefix), exe), workdir=str(Path(exe).parent),
+                                  source=f"kisel:{exe}"))
     return res
+
+
+def kisel_command(prefix: str, exe: str) -> str:
+    if shutil.which("kisel"):
+        return f"kisel -p {shlex.quote(prefix)} {shlex.quote(exe)}"
+    return f"flatpak run io.github.seinedkoda.kisel -p {shlex.quote(prefix)} {shlex.quote(exe)}"
+
+
+def kisel_prefixes() -> list[Path]:
+    """Prefixes in Kisel's prefix folder (default ~/.local/share/kisel/prefixes, changeable)."""
+    dirs = []
+    for conf in (HOME / ".config/kisel/kisel.conf", HOME / ".var/app/io.github.seinedkoda.kisel/config/kisel/kisel.conf"):
+        cp = configparser.RawConfigParser(strict=False, interpolation=None)
+        try:
+            cp.read(conf, encoding="utf-8")
+        except configparser.Error:
+            continue
+        for sec in cp.sections() + ["DEFAULT"]:
+            v = cp.get(sec, "prefixesDir", fallback="") if sec != "DEFAULT" else cp.defaults().get("prefixesdir", "")
+            if v:
+                dirs.append(Path(os.path.expanduser(v.strip('"'))))
+    dirs += [HOME / ".local/share/kisel/prefixes",
+             HOME / ".var/app/io.github.seinedkoda.kisel/data/kisel/prefixes"]
+    # the last run is in Kisel's log ("PREFIX: …")
+    for log_ in (HOME / ".local/share/kisel/kisel.log", HOME / ".var/app/io.github.seinedkoda.kisel/data/kisel/kisel.log"):
+        try:
+            m = re.search(r'PREFIX:\s*"?([^"\n]+)"?', log_.read_text(errors="replace"))
+            if m:
+                dirs.append(Path(m.group(1)).parent)
+        except OSError:
+            pass
+    out, seen = [], set()
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        for p in sorted(d.iterdir()):
+            if p.is_dir() and (p / "drive_c").is_dir() and p.resolve() not in seen:
+                seen.add(p.resolve())
+                out.append(p)
+    return out
 
 
 # =========================================================================== Xodus Nexus
@@ -551,20 +657,47 @@ def _recomp_dirs() -> list[Path]:
                 continue
             if parts and _RECOMP_BIN.search(os.path.basename(parts[0])) and "--run" in parts:
                 found.append(Path(parts[0]).resolve().parent)
-    # 2) usual places for portable apps
-    for base in (HOME / "Applications", HOME / "Games", HOME / ".local/share", HOME / "Downloads",
-                 HOME / "Programme", HOME / "Apps", HOME / "opt"):
-        if not base.is_dir():
+    # 2) launchers referenced by Steam shortcuts (its "Add to Steam")
+    for vdf_ in HOME.glob(".local/share/Steam/userdata/*/config/shortcuts.vdf"):
+        try:
+            raw = vdf_.read_bytes()
+        except OSError:
             continue
-        for depth_glob in ("*", "*/*"):
-            for p in base.glob(depth_glob):
-                if p.is_file() and _RECOMP_BIN.search(p.name) and os.access(p, os.X_OK):
-                    found.append(p.parent)
+        for m in re.finditer(rb'"?([^"\x00]*(?:GithubLauncher|N64RecompLauncher|RecompLauncher)[^"\x00]*)"?\x00', raw, re.I):
+            p = Path(m.group(1).decode(errors="replace").strip('"'))
+            if p.is_file():
+                found.append(p.parent)
+    # 3) search home and mounted drives (a few levels deep) for the launcher or its settings
+    for d in _walk_for(lambda name: bool(_RECOMP_BIN.search(name)), max_depth=5):
+        found.append(d)
     out, seen = [], set()
     for d in found:
         if d not in seen and ((d / "settings.json").exists() or (d / "Apps").is_dir()):
             seen.add(d)
             out.append(d)
+    return out
+
+
+_WALK_SKIP = {"node_modules", "steamapps", "compatdata", "drive_c", "prefixes", "proc", "sys", "dev",
+              "__pycache__", "cache", ".cache", "Trash", "dosdevices", "shadercache"}
+
+
+def _walk_for(match, max_depth: int = 5, limit_dirs: int = 40000) -> list[Path]:
+    """Folders (in home and on mounted drives) that hold a file whose name matches."""
+    roots = [HOME] + [p for base in (Path("/mnt"), Path("/media"), Path("/run/media")) if base.is_dir()
+                      for p in base.iterdir() if p.is_dir()]
+    out, seen_dirs = [], 0
+    for root in roots:
+        base_depth = len(root.parts)
+        for cur, dirs, files in os.walk(root):
+            seen_dirs += 1
+            if seen_dirs > limit_dirs:
+                return out
+            depth = len(Path(cur).parts) - base_depth
+            dirs[:] = [d for d in dirs if d not in _WALK_SKIP and not (d.startswith(".") and d not in (".local",))
+                       and depth < max_depth]
+            if any(match(f) for f in files):
+                out.append(Path(cur))
     return out
 
 
@@ -597,6 +730,7 @@ def import_recomp() -> ImportResult:
     for d in _recomp_dirs():
         res.found = True
         settings = _json(d / "settings.json") or {}
+        log.info("Recomp Launcher: %s (apps: %s)", d, settings.get("AppsPath") or d / "Apps")
         apps_dir = Path(os.path.expanduser(settings.get("AppsPath") or "")) if settings.get("AppsPath") else d / "Apps"
         names = {}
         for e in ((_json(d / "apps.json") or {}).get("apps") or []):
@@ -618,6 +752,42 @@ def import_recomp() -> ImportResult:
                 if hit:
                     g.image = str(hit)
             res.games.append(g)
+    return res
+
+
+def import_folder(folder: str) -> ImportResult:
+    """Import from a folder the user picked: a Recomp/GitHub Launcher folder, its apps folder,
+    a Kisel prefix folder, a single Wine prefix or a folder of games (one per subfolder)."""
+    d = Path(folder)
+    res = ImportResult(d.name or str(d), found=True)
+    settings = _json(d / "settings.json")
+    if isinstance(settings, dict) and ("AppListRepository" in settings or "AppsPath" in settings):
+        apps = Path(os.path.expanduser(settings.get("AppsPath") or "")) if settings.get("AppsPath") else d / "Apps"
+        d = apps if apps.is_dir() else d
+    prefixes = [p for p in d.iterdir() if p.is_dir() and (p / "drive_c").is_dir()] if d.is_dir() else []
+    if (d / "drive_c").is_dir():
+        prefixes = [d]
+    if prefixes:
+        kisel = bool(shutil.which("kisel")) or (HOME / ".var/app/io.github.seinedkoda.kisel").is_dir()
+        for prefix in prefixes:
+            for exe in windows_games_in(prefix / "drive_c"):
+                name = _nice_name(exe, prefix / "drive_c")
+                if kisel:
+                    g = Game(name=name, runner="command", exe=kisel_command(str(prefix), exe),
+                             workdir=str(Path(exe).parent), source=f"folder:{exe}")
+                else:
+                    g = Game(name=name, runner="proton", exe=exe, prefix=str(prefix),
+                             workdir=str(Path(exe).parent), source=f"folder:{exe}")
+                res.games.append(g)
+        return res
+    for sub in sorted(p for p in d.iterdir() if p.is_dir()) if d.is_dir() else []:
+        exe = _pick_executable(sub)
+        name = re.sub(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Za-z])", " ", sub.name).replace("_", " ")
+        if not exe:
+            res.skipped.append(f"{name} (no start file)")
+            continue
+        res.games.append(Game(name=name, runner="proton" if exe.lower().endswith(".exe") else "native",
+                              exe=exe, workdir=str(Path(exe).parent), source=f"folder:{sub}"))
     return res
 
 

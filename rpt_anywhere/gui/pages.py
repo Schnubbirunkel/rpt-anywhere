@@ -88,6 +88,7 @@ class LibraryPage(QWidget):
         menu.addAction(_('Aus Xodus Nexus (Xbox/Game Pass)'), lambda: self.import_from.emit("nexus"))
         menu.addAction(_('Aus Recomp Launcher'), lambda: self.import_from.emit("recomp"))
         menu.addSeparator()
+        menu.addAction(_('Aus einem Ordner … (z. B. eigener Recomp- oder Kisel-Ordner)'), lambda: self.import_from.emit("folder"))
         menu.addAction(_('Nicht-Steam-Spiele aus Steam'), lambda: self.import_shortcuts.emit())
         imp.setMenu(menu)
         addb = QPushButton(_('＋  Spiel hinzufügen'))

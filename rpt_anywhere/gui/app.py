@@ -386,6 +386,15 @@ class MainWindow(QMainWindow):
             return
         if which == "all":
             fn, label_ = importers.import_all, _('allen Launchern')
+        elif which == "folder":
+            from PySide6.QtWidgets import QFileDialog
+            folder = QFileDialog.getExistingDirectory(
+                self, _('Ordner mit Spielen wählen – Recomp-/GitHub-Launcher-Ordner, dessen Apps-Ordner, Kisel-Prefix-Ordner oder ein Ordner mit einem Spiel pro Unterordner'),
+                str(Path.home()))
+            if not folder:
+                return
+            label_ = folder
+            fn = lambda: [importers.import_folder(folder)]      # noqa: E731
         else:
             label_, one = importers.IMPORTERS[which]
             fn = lambda: [one()]        # noqa: E731

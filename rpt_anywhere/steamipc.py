@@ -610,12 +610,14 @@ class Session:
             self.end()
         self.session_game = gid
         self.game_gone = 0
-        if not steam_app:
-            want = self.nonsteam_mode == "desktop"
-            if self.s.desktop_streaming() != want:
-                self.s.set_desktop_streaming(want)
-            self.desktop = want
-            log(f"non-Steam game ({self.nonsteam_mode}): app={app} desktop streaming={self.s.desktop_streaming()}")
+        want = (not steam_app) and self.nonsteam_mode == "desktop"
+        if self.s.desktop_streaming() != want:
+            # a leftover "on" makes Steam capture the whole desktop (PipeWire under Wayland)
+            # even for a real Steam game – guests are thrown out or get a still picture
+            self.s.set_desktop_streaming(want)
+        self.desktop = want
+        log(f"{'Steam' if steam_app else 'non-Steam'} game ({self.nonsteam_mode}): app={app} "
+            f"desktop streaming={self.s.desktop_streaming()}")
         if self.group_state in ("ready", "failed"):
             live = self.live_group()
             if live and app == self.group_app:
@@ -893,6 +895,9 @@ def serve() -> int:
     emit(event="ready", protocol=PROTOCOL, build=BUILD, steamid=str(ipc.me), name=ipc.persona(ipc.me),
          temporary=ipc.can_add_temporary(), lib=ipc.path, methods=len(ipc.rcm.names))
     sess = Session(ipc)
+    if ipc.desktop_streaming() and not ipc.streaming_active():
+        ipc.set_desktop_streaming(False)        # left over from an earlier screen share
+        log("desktop streaming was on – switched off")
     cmds: queue.Queue = queue.Queue()
 
     def reader():
@@ -970,7 +975,7 @@ def handle(cmd: str, args: list[str], ipc: SteamIPC, sess: Session):
         err = sess.play(spec)
         if err:
             emit(event="error", command="play", error="play-failed", message=err)
-    elif cmd == "nonsteam" and args and args[0] in ("window", "desktop"):
+    elif cmd == "nonsteam" and args and args[0] in ("window", "desktop", "donor"):
         sess.nonsteam_mode = args[0]
         log(f"non-Steam games: {args[0]} capture")
     elif cmd == "rmshortcut" and args:

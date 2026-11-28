@@ -186,6 +186,11 @@ def plan(game: Game, steam: Steam, default_proton: str = "", donor: dict | None 
 
     if runner == "native":
         argv = [exe, *args]
+        if not os.access(exe, os.X_OK) and exe.lower().endswith(".appimage"):
+            try:
+                os.chmod(exe, os.stat(exe).st_mode | 0o111)
+            except OSError:
+                pass
         if not os.access(exe, os.X_OK):
             if exe.endswith(".sh"):
                 argv = ["/bin/bash", exe, *args]
