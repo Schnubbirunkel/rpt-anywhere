@@ -25,7 +25,7 @@ Steam games without Remote Play Together support – even with DRM, mods or thei
 - **One-click invites** – friends list with online status, guest links for people without a Steam account (copied to the clipboard automatically), connected players with per-guest keyboard/mouse/controller switches and a remove button
 - **Nothing to download** – the Steam connection (Steam IPC) is built in; no extra tool, no permanent shortcut
 - **Built-in updater** – finds new releases on GitHub, checks the checksum and installs them with one click
-- **Nice library** – cover art, favorites, search and filters, drag & drop to add games, import of your non-Steam shortcuts from Steam
+- **Nice library** – cover art, favorites, search and filters, drag & drop to add games, **import from Heroic, Lutris** and your non-Steam shortcuts in Steam
 - **Live logs** in the app, an **IPC log** of every call to Steam, an **emergency stop** and a **diagnostics** command for troubleshooting
 - **English and German** interface (switchable in the settings, more languages welcome)
 
@@ -73,7 +73,8 @@ If you used version 0.5.0, its permanent "RPT Anywhere" shortcut is removed from
 - **Click a Steam game:** Steam starts it; as soon as it runs you can invite. The session belongs to that game, so Steam shows it in your friends' list as usual.
 - **Click another game:** Steam starts it as a temporary non-Steam game; invite as soon as it runs. The shortcut disappears when the game ends.
 - **Invite** in the right panel: invite friends directly or **create a guest link**. Connected players are listed under *Players*; you can switch keyboard, mouse and controller per guest or remove a guest.
-- **Add games:** **＋ Add game**, drag & drop a file onto the window, or **Import Steam shortcuts**. Runners: *Native Linux*, *Proton* (own prefix per game, Steam Linux Runtime like Steam itself), *Wine*, *Command / script*. Installed Steam games appear automatically.
+- **Import games:** **Import games ▾** → *From Heroic* (GOG, Epic, Amazon, added by hand), *From Lutris* (Wine and Linux games) or *Non-Steam games from Steam*. RPT Anywhere takes over the start file, arguments, Wine/Proton version, prefix and environment variables, so the games start as they do there; importing again updates them.
+- **Add games by hand:** **＋ Add game** or drag & drop a file onto the window. Runners: *Native Linux*, *Proton* (own prefix per game, Steam Linux Runtime like Steam itself), *Wine*, *Command / script*. Installed Steam games appear automatically.
 - **Right-click a game:** edit, favorite, open folder, show log, hide.
 - **Language:** Settings → *Language / Sprache* (English is the default). With Steam IPC switched off in the settings, everything runs through a donor game as in earlier versions.
 

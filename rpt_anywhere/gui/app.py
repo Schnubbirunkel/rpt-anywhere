@@ -98,6 +98,7 @@ class MainWindow(QMainWindow):
         self.library.menu.connect(self._game_menu)
         self.library.add.connect(lambda: self.add_game())
         self.library.import_shortcuts.connect(self.import_shortcuts)
+        self.library.import_from.connect(self.import_launcher)
         self.setup = SetupPage(self.cfg, self.steam)
         self.setup.changed.connect(self._refresh_status)
         self.setup.toast.connect(self.toast)
@@ -377,6 +378,47 @@ class MainWindow(QMainWindow):
         self.rebuild_library()
         self.toast(_('{added} Verknüpfung(en) importiert.').format(added=added) if added
                    else _('Keine neuen Nicht-Steam-Verknüpfungen gefunden.'), "ok" if added else "info")
+
+    def import_launcher(self, which: str):
+        """Import installed games from Heroic or Lutris (in a thread: covers are downloaded)."""
+        from .. import importers
+        if getattr(self, "_import_thread", None) and self._import_thread.isRunning():
+            return
+        fn = importers.import_heroic if which == "heroic" else importers.import_lutris
+
+        class T(QThread):
+            done = Signal(object)
+
+            def run(self):
+                try:
+                    self.done.emit(fn())
+                except Exception as e:      # noqa: BLE001
+                    log.exception("import")
+                    self.done.emit(e)
+
+        def finished(res):
+            if isinstance(res, Exception):
+                self.toast(_('Import fehlgeschlagen: {e}').format(e=res), "err")
+                return
+            if not res.found:
+                self.toast(_('{src} ist nicht installiert (keine Einstellungen gefunden).').format(src=res.source), "warn")
+                return
+            added, updated = importers.merge(self.cfg.games, res.games)
+            self.cfg.save()
+            self.rebuild_library()
+            for s in res.skipped:
+                log.info(_('%s: übersprungen – %s'), res.source, s)
+            log.info(_('%s: %s Spiel(e) neu, %s aktualisiert'), res.source, added, updated)
+            msg = _('{src}: {added} Spiel(e) importiert, {updated} aktualisiert.').format(
+                src=res.source, added=added, updated=updated)
+            if res.skipped:
+                msg += " " + _('{n} übersprungen (Details im Log).').format(n=len(res.skipped))
+            self.toast(msg, "ok" if added or updated else "info")
+
+        self.toast(_('Lese Spiele aus {src} …').format(src="Heroic" if which == "heroic" else "Lutris"), "info")
+        self._import_thread = T(self)
+        self._import_thread.done.connect(finished)
+        self._import_thread.start()
 
     def _game_menu(self, gid: str, pos):
         g = self.find_game(gid)

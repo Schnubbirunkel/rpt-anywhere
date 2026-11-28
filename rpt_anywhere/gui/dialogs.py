@@ -94,6 +94,8 @@ class GameDialog(QDialog):
         self.proton.addItem(_('Standard'), "")
         for t in steam.proton_tools() if steam.ok else []:
             self.proton.addItem(t.name, t.internal)
+        if game.proton and self.proton.findData(game.proton) < 0:      # Heroic/Lutris' own Proton
+            self.proton.addItem(f"{os.path.basename(game.proton.rstrip('/'))} ({_('eigener Ordner')})", game.proton)
         self.proton.setCurrentIndex(max(0, self.proton.findData(game.proton)))
         self.proton_label = QLabel(_('Proton-Version'))
         form.addRow(self.proton_label, self.proton)

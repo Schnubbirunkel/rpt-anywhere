@@ -44,6 +44,8 @@ class Game:
     env: dict = field(default_factory=dict)
     proton: str = ""                  # Proton tool name ("" = default)
     prefix: str = ""                  # Wine/Proton prefix ("" = automatic)
+    wine: str = ""                    # wine binary for runner "wine" ("" = wine from PATH)
+    source: str = ""                  # where it was imported from ("heroic:<app>", "lutris:<id>")
     steam_appid: int = 0              # for runner == steam / imported shortcuts
     own_appid: bool = False           # run with the game's own SteamAppId instead of the donor's
     steam_options: bool = True        # apply the game's own Steam launch options (env, wrappers, args)

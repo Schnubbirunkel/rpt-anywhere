@@ -98,6 +98,23 @@ class ProtonTool:
         return self.path / "proton"
 
 
+def proton_from_dir(path: str) -> "ProtonTool | None":
+    """A Proton build in any folder (e.g. Heroic's or Lutris' own GE-Proton)."""
+    d = Path(os.path.expanduser(path))
+    if d.name == "proton" and d.is_file():
+        d = d.parent
+    if not (d / "proton").is_file():
+        return None
+    rt = None
+    tm = d / "toolmanifest.vdf"
+    if tm.exists():
+        try:
+            rt = int(ipath(vdf.load(tm), "manifest", "require_tool_appid", default=0)) or None
+        except Exception:
+            pass
+    return ProtonTool(d.name, d, str(d), rt)
+
+
 @dataclass
 class Shortcut:
     appid: int
@@ -337,13 +354,14 @@ class Steam:
 
     def proton_by_name(self, name: str | None) -> ProtonTool | None:
         tools = self.proton_tools()
-        if not tools:
-            return None
         if name:
             for t in tools:
                 if name in (t.internal, t.name, str(t.path)):
                     return t
-        return tools[0]
+            ext = proton_from_dir(name) if "/" in name else None   # outside Steam (Heroic, Lutris)
+            if ext:
+                return ext
+        return tools[0] if tools else None
 
     # ---------------------------------------------------------------- user
     def users(self) -> list[dict]:

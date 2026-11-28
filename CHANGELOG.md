@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.0] – 2026-11-28
+
+### Added
+- **Import from Heroic and Lutris** (library → *Import games ▾*). Takes over start file, arguments, working folder, Wine/Proton version, prefix and environment variables, so the games start as they do there:
+  - Heroic (native and Flatpak): GOG (start file from `goggame-*.info`), Epic (legendary), Amazon (nile) and games added by hand; per-game settings from `GamesConfig`, cover art from Heroic's library.
+  - Lutris (native and Flatpak): Wine and Linux games from `pga.db` and the game's YAML; Lutris' own Wine builds and Proton builds (umu) are used, cover art from Lutris.
+  - Importing again updates already imported games instead of adding them twice.
+- Proton and Wine builds outside Steam (e.g. Heroic's GE-Proton, Lutris' Wine) can be used per game.
+- A plain Wine prefix used with Proton gets a `pfx` link to itself, like umu-launcher does.
+
 ## [0.7.3] – 2026-11-28
 
 ### Fixed

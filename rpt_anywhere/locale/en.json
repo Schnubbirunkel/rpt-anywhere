@@ -169,8 +169,6 @@
  "Bitte ein Programm bzw. einen Befehl angeben.": "Please enter a program or a command.",
  "Spiel bearbeiten": "Edit game",
  "Lade Spiele …": "Loading games …",
- "Steam-Verknüpfungen importieren": "Import Steam shortcuts",
- "Übernimmt deine in Steam hinzugefügten Nicht-Steam-Spiele": "Imports the non-Steam games you added in Steam",
  "＋  Spiel hinzufügen": "＋  Add game",
  "Suchen …": "Search …",
  "Nicht über Steam gestartet": "Not started via Steam",
@@ -467,5 +465,18 @@
  "Unerwarteter Inhalt im Archiv: {name}": "Unexpected content in the archive: {name}",
  "Spiele außerhalb von Steam übertragen als": "Stream games outside Steam as",
  "Spielfenster (empfohlen)": "Game window (recommended)",
- "Ganzer Desktop (wie Remote Play Whatever, braucht -pipewire unter Wayland)": "Whole desktop (like Remote Play Whatever, needs -pipewire under Wayland)"
+ "Ganzer Desktop (wie Remote Play Whatever, braucht -pipewire unter Wayland)": "Whole desktop (like Remote Play Whatever, needs -pipewire under Wayland)",
+ "%s: %s Spiel(e) neu, %s aktualisiert": "%s: %s new game(s), %s updated",
+ "%s: übersprungen – %s": "%s: skipped – %s",
+ "{src}: {added} Spiel(e) importiert, {updated} aktualisiert.": "{src}: {added} game(s) imported, {updated} updated.",
+ "Lese Spiele aus {src} …": "Reading games from {src} …",
+ "Import fehlgeschlagen: {e}": "Import failed: {e}",
+ "{src} ist nicht installiert (keine Einstellungen gefunden).": "{src} isn’t installed (no settings found).",
+ "{n} übersprungen (Details im Log).": "{n} skipped (details in the log).",
+ "eigener Ordner": "own folder",
+ "Spiele importieren ▾": "Import games ▾",
+ "Übernimmt installierte Spiele aus Heroic, Lutris oder deine Nicht-Steam-Spiele aus Steam": "Takes over installed games from Heroic, Lutris or your non-Steam games from Steam",
+ "Aus Heroic (GOG, Epic, Amazon)": "From Heroic (GOG, Epic, Amazon)",
+ "Aus Lutris": "From Lutris",
+ "Nicht-Steam-Spiele aus Steam": "Non-Steam games from Steam"
 }

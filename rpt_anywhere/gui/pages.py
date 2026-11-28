@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QMessageBox, QPlainTextEdit, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
+from PySide6.QtWidgets import (QMenu, QMessageBox, QPlainTextEdit, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -59,6 +59,7 @@ class LibraryPage(QWidget):
     menu = Signal(str, QPoint)
     add = Signal()
     import_shortcuts = Signal()
+    import_from = Signal(str)          # "heroic" | "lutris"
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -75,9 +76,13 @@ class LibraryPage(QWidget):
         self.count = label(_('Lade Spiele …'), "Muted")
         tcol.addWidget(self.count)
         top.addLayout(tcol, 1)
-        imp = QPushButton(_('Steam-Verknüpfungen importieren'))
-        imp.setToolTip(_('Übernimmt deine in Steam hinzugefügten Nicht-Steam-Spiele'))
-        imp.clicked.connect(self.import_shortcuts)
+        imp = QPushButton(_('Spiele importieren ▾'))
+        imp.setToolTip(_('Übernimmt installierte Spiele aus Heroic, Lutris oder deine Nicht-Steam-Spiele aus Steam'))
+        menu = QMenu(imp)
+        menu.addAction(_('Aus Heroic (GOG, Epic, Amazon)'), lambda: self.import_from.emit("heroic"))
+        menu.addAction(_('Aus Lutris'), lambda: self.import_from.emit("lutris"))
+        menu.addAction(_('Nicht-Steam-Spiele aus Steam'), self.import_shortcuts)
+        imp.setMenu(menu)
         addb = QPushButton(_('＋  Spiel hinzufügen'))
         addb.setObjectName("Primary")
         addb.clicked.connect(self.add)

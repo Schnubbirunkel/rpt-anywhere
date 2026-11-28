@@ -197,7 +197,8 @@ def plan(game: Game, steam: Steam, default_proton: str = "", donor: dict | None 
         return mk(argv, f"Linux · {Path(exe).name}")
 
     if runner == "wine":
-        wine = shutil.which("wine")
+        wine = os.path.expanduser(game.wine) if game.wine and os.path.exists(os.path.expanduser(game.wine)) \
+            else shutil.which("wine")
         if not wine:
             raise LaunchError(_("'wine' wurde nicht gefunden."))
         if prefix:
@@ -213,6 +214,14 @@ def plan(game: Game, steam: Steam, default_proton: str = "", donor: dict | None 
             raise LaunchError(_('Keine Proton-Version gefunden. Installiere Proton über Steam oder lege GE-Proton in compatibilitytools.d ab.'))
         prefix = prefix or str(PREFIX_DIR / _slug(game.name))
         Path(prefix).mkdir(parents=True, exist_ok=True)
+        pp = Path(prefix)
+        if (pp / "drive_c").is_dir() and not (pp / "pfx").exists() and not pp.joinpath("pfx").is_symlink():
+            # a plain Wine prefix (Lutris, Wine): Proton uses <prefix>/pfx – point it at the
+            # prefix itself, like umu-launcher does
+            try:
+                os.symlink(".", pp / "pfx")
+            except OSError:
+                pass
         extra.update({
             "STEAM_COMPAT_DATA_PATH": prefix,
             "STEAM_COMPAT_CLIENT_INSTALL_PATH": str(steam.root),
