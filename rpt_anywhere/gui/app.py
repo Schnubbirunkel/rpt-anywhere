@@ -750,7 +750,8 @@ class MainWindow(QMainWindow):
             self.toast(_('Diese Steam-Version erlaubt keine temporären Verknüpfungen – Spiele außerhalb von Steam gehen nur über den alten Donor-Weg (Einstellungen).'), "err")
             return
         try:
-            p = plan(g, self.steam, self.cfg.default_proton, donor=None, container=False)
+            p = plan(g, self.steam, self.cfg.default_proton, donor=None, container=False,
+                     use_runtime=self.cfg.proton_runtime)
         except LaunchError as e:
             log.error(_('Start von %s fehlgeschlagen: %s'), g.name, e)
             QMessageBox.warning(self, _('Start fehlgeschlagen'), str(e))
@@ -821,7 +822,8 @@ class MainWindow(QMainWindow):
         try:
             p = plan(g, self.steam, self.cfg.default_proton,
                      donor=self.link.game_env(self.steam.root),
-                     container=bool(st and st.get("container")))
+                     container=bool(st and st.get("container")),
+                     use_runtime=self.cfg.proton_runtime)
         except LaunchError as e:
             log.error(_('Start von %s fehlgeschlagen: %s'), g.name, e)
             QMessageBox.warning(self, _('Start fehlgeschlagen'), str(e))

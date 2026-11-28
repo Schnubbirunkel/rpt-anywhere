@@ -75,6 +75,7 @@ class Config:
     use_rpw: bool = True              # Steam IPC: direct connection to the Steam client (no donor)
     rpw_path: str = ""                # unused since 0.6.0 (kept so old configs load)
     nonsteam_capture: str = "donor"   # non-Steam games: "donor" (real AppID), "window", or "desktop"
+    proton_runtime: bool = False      # start Proton inside the Steam Linux Runtime container
     check_updates: bool = True        # look for a new release on GitHub at start
     skip_version: str = ""            # release the user chose to skip
     games: list[Game] = field(default_factory=list)

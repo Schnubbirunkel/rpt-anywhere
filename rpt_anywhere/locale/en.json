@@ -510,5 +510,8 @@
  "Nicht installiert": "Not installed",
  "»{name}« ist nicht installiert. In Steam installieren und als Donor auswählen?": "“{name}” isn’t installed. Install it in Steam and choose it as donor?",
  "Donor-Auswahl: %d weitere Spiele mit Remote Play Together in deiner Bibliothek (nicht installiert)": "Donor choice: %d more games with Remote Play Together in your library (not installed)",
- "Spiele durchsuchen …": "Search games …"
+ "Spiele durchsuchen …": "Search games …",
+ "Proton im Steam-Laufzeitcontainer starten (Steam Linux Runtime)": "Start Proton inside the Steam runtime container (Steam Linux Runtime)",
+ "Aus (empfohlen): Steam kann das Bild von Windows-Spielen außerhalb von Steam für Remote Play übertragen. An: wie Steam selbst startet – nur nötig, wenn ein Spiel ohne Container nicht läuft; Gäste sehen dann oft nur „Bitte warten“.": "Off (recommended): Steam can stream the picture of Windows games outside Steam for Remote Play. On: starts like Steam itself – only needed if a game doesn’t run without the container; guests then often only see “Please wait”.",
+ "ohne Laufzeitcontainer": "without runtime container"
 }

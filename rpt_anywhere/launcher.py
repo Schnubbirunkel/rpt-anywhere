@@ -121,7 +121,7 @@ def _compat_mounts(*paths: str | Path | None, existing: str = "") -> str:
 
 
 def plan(game: Game, steam: Steam, default_proton: str = "", donor: dict | None = None,
-         container: bool = False) -> Plan:
+         container: bool = False, use_runtime: bool = False) -> Plan:
     """Build the launch plan. *container*: the donor agent runs inside Steam's runtime
     container (always the case for Proton donors)."""
     if game.runner == "command":
@@ -295,10 +295,14 @@ def plan(game: Game, steam: Steam, default_proton: str = "", donor: dict | None 
                 argv = [str(entry), "--verb=waitforexitandrun", "--", *argv]
             return mk(argv, summary, "host",
                       _('Spiel liegt außerhalb von Home/Steam-Bibliothek – startet ohne Donor-Prozess.'))
-        if entry:
+        if entry and use_runtime:
             argv = [str(entry), "--verb=waitforexitandrun", "--",
                     str(tool.script), "waitforexitandrun", exe, *args]
             return mk(argv, summary)
+        if entry:
+            # Without Steam's runtime container: inside it Steam can't tie the picture to the
+            # (donor) game for Remote Play – guests only see "Please wait".
+            return mk([str(tool.script), "waitforexitandrun", exe, *args], summary + " · " + _('ohne Laufzeitcontainer'))
         argv = [str(tool.script), "waitforexitandrun", exe, *args]
         if tool.runtime_appid:
             return mk(argv, summary, note=_('{tool} braucht die Steam Linux Runtime ({appid}), die nicht gefunden wurde – Proton startet ohne sie.').format(tool=tool.name, appid=tool.runtime_appid))

@@ -86,7 +86,8 @@ def main(token: str) -> int:
         steam_env["LD_LIBRARY_PATH"] = os.environ["RPTA_GAME_LD_LIBRARY_PATH"]
     logfile = req.get("log") or ""
     try:
-        p = plan(game, steam, cfg.default_proton, donor=steam_env, container=False)
+        p = plan(game, steam, cfg.default_proton, donor=steam_env, container=False,
+                 use_runtime=cfg.proton_runtime)
     except LaunchError as e:
         if logfile:
             with open(logfile, "a") as fh:

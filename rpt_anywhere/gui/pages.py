@@ -822,6 +822,11 @@ class SettingsPage(QWidget):
         self.proton.setCurrentIndex(max(0, self.proton.findData(cfg.default_proton)))
         self.proton.currentIndexChanged.connect(self._save)
         cv.addWidget(self.proton)
+        self.proton_rt = QCheckBox(_('Proton im Steam-Laufzeitcontainer starten (Steam Linux Runtime)'))
+        self.proton_rt.setToolTip(_('Aus (empfohlen): Steam kann das Bild von Windows-Spielen außerhalb von Steam für Remote Play übertragen. An: wie Steam selbst startet – nur nötig, wenn ein Spiel ohne Container nicht läuft; Gäste sehen dann oft nur „Bitte warten“.'))
+        self.proton_rt.setChecked(cfg.proton_runtime)
+        self.proton_rt.toggled.connect(self._save)
+        cv.addWidget(self.proton_rt)
         v.addWidget(c)
 
         c, cv = card()
@@ -970,6 +975,7 @@ class SettingsPage(QWidget):
             self.nonsteam_changed.emit(self.cfg.nonsteam_capture)
         self.cfg.auto_open_rpt_overlay = self.auto_overlay.isChecked()
         self.cfg.default_proton = self.proton.currentData() or ""
+        self.cfg.proton_runtime = self.proton_rt.isChecked()
         self.cfg.steam_root = self.root.text().strip()
         self.cfg.save()
         if (old_root, old_steam, old_rpw) != (self.cfg.steam_root, self.cfg.show_steam_games,
