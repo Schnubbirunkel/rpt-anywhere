@@ -461,6 +461,10 @@ class SetupPage(QWidget):
         self.only_rpt.setChecked(True)
         self.only_rpt.toggled.connect(self._fill_donors)
         v1.addWidget(self.only_rpt)
+        self.only_native = QCheckBox(_('Nur native Linux-Spiele zeigen (empfohlen – bei Proton-Spielen als Donor kommt beim Gast oft kein Bild an)'))
+        self.only_native.setChecked(True)
+        self.only_native.toggled.connect(self._fill_donors)
+        v1.addWidget(self.only_native)
         self.donor_list = QListWidget()
         self.donor_list.setFixedHeight(220)
         self.donor_list.itemClicked.connect(self._pick_donor)
@@ -552,13 +556,19 @@ class SetupPage(QWidget):
     def _fill_donors(self):
         q = self.donor_search.text().strip().lower()
         self.donor_list.clear()
-        apps = sorted(self.apps, key=lambda a: (not a.rpt, a.rpt is None, a.name.lower()))
+        forced = self.steam.forced_tools() if self.steam.ok else {}
+        native = {a.appid: self.steam.is_native(a, forced) for a in self.apps} if self.steam.ok else {}
+        apps = sorted(self.apps, key=lambda a: (not a.rpt, native.get(a.appid) is not True, a.rpt is None, a.name.lower()))
         for a in apps:
             if self.only_rpt.isChecked() and not a.rpt:
+                continue
+            if self.only_native.isChecked() and native.get(a.appid) is False:
                 continue
             if q and q not in a.name.lower():
                 continue
             mark = _('   RPT ✓') if a.rpt else ("" if a.rpt is None else _('   (kein RPT)'))
+            n = native.get(a.appid)
+            mark += _('   · Linux') if n else (_('   · Proton') if n is False else "")
             it = QListWidgetItem(f"{a.name}{mark}")
             it.setData(Qt.UserRole, (a.appid, a.name))
             if a.appid == self.cfg.donor_appid:

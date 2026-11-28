@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.5] – 2026-11-28
+
+### Added
+- Donor list: **Only show native Linux games** (on by default). A game counts as native when it has a Linux build and no Proton version is forced for it in Steam (Properties → Compatibility). Each entry shows *Linux* or *Proton*. With a Proton game as donor, guests often got no picture.
+
 ## [0.9.4] – 2026-11-28
 
 ### Fixed

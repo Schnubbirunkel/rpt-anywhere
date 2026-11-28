@@ -352,6 +352,35 @@ class Steam:
                 return name
         return None
 
+    def forced_tools(self) -> dict[str, str]:
+        """Per-game compatibility tool chosen in Steam (Properties → Compatibility)."""
+        cfg = self.root / "config" / "config.vdf" if self.root else None
+        if not cfg or not cfg.exists():
+            return {}
+        try:
+            m = ipath(vdf.load(cfg), "InstallConfigStore", "Software", "Valve", "Steam",
+                      "CompatToolMapping", default={})
+        except Exception:
+            return {}
+        out = {}
+        for k, v in (m or {}).items():
+            name = iget(v, "name") if isinstance(v, dict) else ""
+            if name and str(k) != "0":
+                out[str(k)] = name
+        return out
+
+    def is_native(self, app: SteamApp, forced: dict[str, str] | None = None) -> bool | None:
+        """True if Steam runs the game as a Linux build (has a Linux launch entry and no
+        Proton forced for it). None if unknown (no appinfo)."""
+        if not app.launch:
+            return None
+        if not any("linux" in str(ipath(e, "config", "oslist", default="") or "").lower()
+                   for e in app.launch if iget(e, "executable")):
+            return False
+        forced = self.forced_tools() if forced is None else forced
+        tool = forced.get(str(app.appid), "")
+        return not tool or tool.lower().startswith("steamlinuxruntime")
+
     def proton_by_name(self, name: str | None) -> ProtonTool | None:
         tools = self.proton_tools()
         if name:
