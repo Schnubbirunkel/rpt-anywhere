@@ -401,6 +401,7 @@ class SetupPage(QWidget):
         super().__init__(parent)
         self.cfg, self.steam = cfg, steam
         self.apps = []
+        self.more_apps = []      # owned, not installed (Steam IPC)
         inner = QWidget()
         v = QVBoxLayout(inner)
         v.setContentsMargins(34, 28, 34, 34)
@@ -454,7 +455,7 @@ class SetupPage(QWidget):
         v1.addWidget(label(_('B1 · Donor-Spiel wählen'), "H2"))
         v1.addWidget(label(_('Spiele mit dem Abzeichen »RPT ✓« unterstützen Remote Play Together laut Steam-Store. Am besten ein kleines Spiel, das du sonst nicht spielst – solange es als Donor eingerichtet ist, startet es nicht mehr selbst.'), "Small", wrap=True))
         self.donor_search = QLineEdit()
-        self.donor_search.setPlaceholderText(_('Installierte Spiele durchsuchen …'))
+        self.donor_search.setPlaceholderText(_('Spiele durchsuchen …'))
         self.donor_search.textChanged.connect(self._fill_donors)
         v1.addWidget(self.donor_search)
         self.only_rpt = QCheckBox(_('Nur Spiele mit Remote Play Together zeigen'))
@@ -465,6 +466,10 @@ class SetupPage(QWidget):
         self.only_native.setChecked(True)
         self.only_native.toggled.connect(self._fill_donors)
         v1.addWidget(self.only_native)
+        self.only_installed = QCheckBox(_('Nur installierte Spiele zeigen'))
+        self.only_installed.setChecked(False)
+        self.only_installed.toggled.connect(self._fill_donors)
+        v1.addWidget(self.only_installed)
         self.donor_list = QListWidget()
         self.donor_list.setFixedHeight(220)
         self.donor_list.itemClicked.connect(self._pick_donor)
@@ -553,12 +558,18 @@ class SetupPage(QWidget):
         self._fill_donors()
         self.refresh_state()
 
+    def set_more_apps(self, apps):
+        self.more_apps = apps
+        self._fill_donors()
+
     def _fill_donors(self):
         q = self.donor_search.text().strip().lower()
         self.donor_list.clear()
+        pool = list(self.apps) + ([] if self.only_installed.isChecked() else list(self.more_apps))
         forced = self.steam.forced_tools() if self.steam.ok else {}
-        native = {a.appid: self.steam.is_native(a, forced) for a in self.apps} if self.steam.ok else {}
-        apps = sorted(self.apps, key=lambda a: (not a.rpt, native.get(a.appid) is not True, a.rpt is None, a.name.lower()))
+        native = {a.appid: self.steam.is_native(a, forced) for a in pool} if self.steam.ok else {}
+        apps = sorted(pool, key=lambda a: (not a.rpt, native.get(a.appid) is not True, not a.installed,
+                                           a.rpt is None, a.name.lower()))
         for a in apps:
             if self.only_rpt.isChecked() and not a.rpt:
                 continue
@@ -569,8 +580,10 @@ class SetupPage(QWidget):
             mark = _('   RPT ✓') if a.rpt else ("" if a.rpt is None else _('   (kein RPT)'))
             n = native.get(a.appid)
             mark += _('   · Linux') if n else (_('   · Proton') if n is False else "")
+            if not a.installed:
+                mark += _('   · nicht installiert')
             it = QListWidgetItem(f"{a.name}{mark}")
-            it.setData(Qt.UserRole, (a.appid, a.name))
+            it.setData(Qt.UserRole, (a.appid, a.name, a.installed))
             if a.appid == self.cfg.donor_appid:
                 it.setText("● " + it.text())
             self.donor_list.addItem(it)
@@ -584,7 +597,14 @@ class SetupPage(QWidget):
         d = it.data(Qt.UserRole)
         if not d:
             return
-        self.cfg.donor_appid, self.cfg.donor_name = d
+        appid, name, installed = d
+        if not installed:
+            r = QMessageBox.question(self, _('Nicht installiert'),
+                                     _('»{name}« ist nicht installiert. In Steam installieren und als Donor auswählen?').format(name=name))
+            if r != QMessageBox.Yes:
+                return
+            self.steam.open_url(f"steam://install/{appid}")
+        self.cfg.donor_appid, self.cfg.donor_name = appid, name
         self.cfg.save()
         self._fill_donors()
         self.refresh_state()

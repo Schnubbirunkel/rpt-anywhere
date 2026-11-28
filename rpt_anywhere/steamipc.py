@@ -46,6 +46,8 @@ CLIENTENGINE = b"CLIENTENGINE_INTERFACE_VERSION005"
 STEAMUSER = b"SteamUser019"
 STEAMFRIENDS = b"SteamFriends015"
 STEAMAPPS = b"STEAMAPPS_INTERFACE_VERSION001"
+STEAMAPPS8 = b"STEAMAPPS_INTERFACE_VERSION008"      # ISteamApps: slot 6 = BIsSubscribedApp
+APPS8_IS_SUBSCRIBED_APP = 6
 STEAMREMOTEPLAY = b"STEAMREMOTEPLAY_INTERFACE_VERSION001"
 
 # ISteamClient019 slots (public, stable)
@@ -280,6 +282,7 @@ class SteamIPC:
         self.steam_user = Iface(0)
         self.friends = Iface(0)
         self.apps = Iface(0)
+        self.apps8 = Iface(0)
         self.remoteplay = Iface(0)
         self.rcm = Iface(0)
         self.shortcuts = Iface(0)
@@ -348,6 +351,7 @@ class SteamIPC:
         self.steam_user = Iface(self.client.call(SC_GET_USER, C.c_void_p, get_u, self.user, self.pipe, STEAMUSER))
         self.friends = Iface(self.client.call(SC_GET_FRIENDS, C.c_void_p, get_u, self.user, self.pipe, STEAMFRIENDS))
         self.apps = Iface(self.client.call(SC_GET_APPS, C.c_void_p, get_u, self.user, self.pipe, STEAMAPPS))
+        self.apps8 = Iface(self.client.call(SC_GET_APPS, C.c_void_p, get_u, self.user, self.pipe, STEAMAPPS8))
         self.remoteplay = Iface(self.client.call(SC_GET_REMOTEPLAY, C.c_void_p, get_u,
                                                  self.user, self.pipe, STEAMREMOTEPLAY))
         if not (self.steam_user and self.friends):
@@ -472,6 +476,19 @@ class SteamIPC:
         info = C.create_string_buffer(24)
         ok = self.friends.call(FR_GET_GAME_PLAYED, C.c_bool, (C.c_uint64, C.c_void_p), self.me, info)
         return struct.unpack_from("<Q", info.raw)[0] if ok else 0
+
+    def owned(self, apps: list[int]) -> list[int]:
+        """The apps of the list this account owns (BIsSubscribedApp)."""
+        if not self.apps8:
+            return []
+        out = []
+        for a in apps:
+            try:
+                if self.apps8.call(APPS8_IS_SUBSCRIBED_APP, C.c_bool, (C.c_uint32,), int(a)):
+                    out.append(int(a))
+            except Exception:       # noqa: BLE001
+                break
+        return out
 
     def app_name(self, app: int) -> str:
         if not self.apps or not app:
@@ -978,6 +995,12 @@ def handle(cmd: str, args: list[str], ipc: SteamIPC, sess: Session):
     elif cmd == "nonsteam" and args and args[0] in ("window", "desktop", "donor"):
         sess.nonsteam_mode = args[0]
         log(f"non-Steam games: {args[0]} capture")
+    elif cmd == "owned":
+        try:
+            ids = json.loads(base64.b64decode(args[0]).decode()) if args else []
+        except (ValueError, TypeError):
+            ids = []
+        emit(event="owned", apps=ipc.owned(ids))
     elif cmd == "rmshortcut" and args:
         ipc.remove_shortcut(int(args[0]))
         emit(event="notice", message=f"Removed shortcut {args[0]}.")

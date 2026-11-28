@@ -423,3 +423,76 @@ def set_text_value(text: str, path: list[str], key: str, value: str) -> str:
         pad = pad[:-1]
         snippet += f"{pad}}}\n"
     return text[:line_start] + snippet + text[line_start:]
+
+
+def appinfo_ids_with_key(path, key: str) -> set[int] | None:
+    """App ids whose entry contains *key* as an int or string field – a cheap byte scan
+    before the full parse. None if the format doesn't allow it (then parse everything)."""
+    with open(path, "rb") as fh:
+        mm = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+        try:
+            magic, _universe = struct.unpack_from("<II", mm, 0)
+            version = magic & 0xFF
+            if (magic >> 8) != 0x075644:
+                return None
+            out: set[int] = set()
+            if version >= 0x2A:          # v42: index + string table + data
+                (_m, _u, _x, _sh, count, index_size, nstrings, strtab_size, data_size) = struct.unpack_from("<9I", mm, 0)
+                if not count:
+                    return out
+                strtab_off = 44 + index_size
+                data_off = strtab_off + strtab_size
+                p = strtab_off
+                idx = -1
+                for i in range(nstrings):
+                    st, p = _cstr(mm, p)
+                    if st == key:
+                        idx = i
+                        break
+                if idx < 0:
+                    return out
+                rec = index_size // count
+                if rec > 80 and index_size >= count * 80 and index_size - count * 80 < count:
+                    rec = 80
+                pats = (bytes([T_INT]) + struct.pack("<I", idx), bytes([T_STR]) + struct.pack("<I", idx))
+                for i in range(count):
+                    appid, off, size = struct.unpack_from("<3I", mm, 44 + i * rec)
+                    blob = mm[data_off + off: data_off + off + size]
+                    if any(pt in blob for pt in pats):
+                        out.add(appid)
+                return out
+            if version >= 0x29:          # v41: entries, then string table
+                (table_off,) = struct.unpack_from("<q", mm, 8)
+                (count,) = struct.unpack_from("<I", mm, table_off)
+                p = table_off + 4
+                idx = -1
+                for i in range(count):
+                    st, p = _cstr(mm, p)
+                    if st == key:
+                        idx = i
+                        break
+                if idx < 0:
+                    return out
+                pats = (bytes([T_INT]) + struct.pack("<I", idx), bytes([T_STR]) + struct.pack("<I", idx))
+                pos = 16
+                while pos + 8 <= table_off:
+                    appid, size = struct.unpack_from("<II", mm, pos)
+                    if appid == 0:
+                        break
+                    blob = mm[pos + 8: pos + 8 + size]
+                    if any(pt in blob for pt in pats):
+                        out.add(appid)
+                    pos += 8 + size
+                return out
+            kb = key.encode() + b"\x00"
+            pos = 8
+            while pos + 8 <= len(mm):
+                appid, size = struct.unpack_from("<II", mm, pos)
+                if appid == 0:
+                    break
+                if kb in mm[pos + 8: pos + 8 + size]:
+                    out.add(appid)
+                pos += 8 + size
+            return out
+        finally:
+            mm.close()

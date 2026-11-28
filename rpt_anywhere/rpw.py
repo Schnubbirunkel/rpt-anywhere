@@ -37,6 +37,7 @@ class RPW(QObject):
     error = Signal(dict)
     playing = Signal(dict)
     stopped = Signal(str)
+    owned = Signal(list)
 
     RETRY_S = 10
 
@@ -109,6 +110,10 @@ class RPW(QObject):
         self.stop()
         self._last_error = ""
         self.start()
+
+    def request_owned(self, appids: list[int]):
+        import base64
+        self.send("owned " + base64.b64encode(json.dumps([int(a) for a in appids]).encode()).decode())
 
     def send(self, cmd: str):
         if cmd not in ("status", "friends"):
@@ -216,6 +221,8 @@ class RPW(QObject):
             log.info(_('%s hat die Session verlassen'), m.get("name") or m.get("steamid"))
             self.left.emit(m)
             self.send("status")
+        elif ev == "owned":
+            self.owned.emit(m.get("apps") or [])
         elif ev == "playing":
             self.playing.emit(m)
         elif ev in ("notice", "group-failed"):

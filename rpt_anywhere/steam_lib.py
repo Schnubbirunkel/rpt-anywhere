@@ -76,6 +76,7 @@ class SteamApp:
     rpt: bool | None = None  # supports Remote Play Together (None = unknown)
     app_type: str = ""
     launch: list[dict] = field(default_factory=list)
+    installed: bool = True
 
     @property
     def path(self) -> Path:
@@ -232,6 +233,41 @@ class Steam:
         if learned:
             _save_names(names)
         return sorted(apps.values(), key=lambda a: a.name.lower())
+
+    def rpt_apps_known(self, exclude: set[int]) -> list[SteamApp]:
+        """Games with Remote Play Together in Steam's app cache that aren't installed.
+        Steam caches the app info of every game in the library, plus some others – the
+        caller narrows it to owned games (Steam IPC: BIsSubscribedApp)."""
+        ids: set[int] = set()
+        files = self.appinfo_files()
+        for f in files:
+            try:
+                hit = vdf.appinfo_ids_with_key(f, RPT_CATEGORY)
+            except Exception as e:      # noqa: BLE001
+                log.warning("appinfo scan %s: %s", f.name, e)
+                continue
+            if hit is None:
+                return []               # unknown format: too slow to parse everything
+            ids |= hit
+        ids -= exclude
+        if not ids:
+            return []
+        out = []
+        for appid, raw in self.appinfo(ids).items():
+            kv = iget(raw, "appinfo", {})
+            common = iget(kv, "common", {})
+            if str(iget(common, "type", "")).lower() != "game":
+                continue
+            cats = iget(common, "category", {}) or {}
+            if str(iget(cats, RPT_CATEGORY, "0")) != "1":
+                continue
+            name = str(iget(common, "name", "") or f"App {appid}")
+            launch = ipath(kv, "config", "launch", default={}) or {}
+            app = SteamApp(appid, name, "", Path(), rpt=True, app_type="game", installed=False,
+                           launch=[v for _k, v in sorted(launch.items(), key=lambda kv_: _intkey(kv_[0]))
+                                   if isinstance(v, dict)])
+            out.append(app)
+        return sorted(out, key=lambda a: a.name.lower())
 
     def appinfo_files(self) -> list[Path]:
         """Steam's app info cache: one appinfo.vdf, or (newer clients) a folder of shards
@@ -430,30 +466,6 @@ class Steam:
         p = self.root / "userdata" / str(accountid)
         return p if p.is_dir() else None
 
-    def pipewire_capture(self) -> bool | None:
-        """Whether the running Steam process was started with -pipewire (None if Steam isn't running)."""
-        try:
-            for d in os.listdir("/proc"):
-                if not d.isdigit():
-                    continue
-                try:
-                    raw = Path(f"/proc/{d}/cmdline").read_bytes()
-                except OSError:
-                    continue
-                parts = [p.decode("utf-8", "replace") for p in raw.split(b"\0") if p]
-                if not parts:
-                    continue
-                exe = Path(parts[0]).name.lower()
-                if exe in ("steam", "steam.sh") or parts[0].endswith("/ubuntu12_32/steam"):
-                    if "-pipewire" in parts:
-                        return True
-                    if exe == "steam" or parts[0].endswith("/ubuntu12_32/steam"):
-                        return False
-        except OSError:
-            pass
-        return None
-
-    # ---------------------------------------------------------------- shortcuts
     def shortcuts(self) -> list[Shortcut]:
         ud = self.userdata()
         f = ud / "config" / "shortcuts.vdf" if ud else None

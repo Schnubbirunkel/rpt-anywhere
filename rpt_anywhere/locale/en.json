@@ -181,7 +181,6 @@
  "Kopieren": "Copy",
  "Freunde filtern …": "Filter friends …",
  "Einladen geht, sobald die App über dein Donor-Spiel in Steam gestartet wurde. Alternativ: Shift+Tab im Spiel → Freund rechtsklicken → Remote Play Together.": "Inviting works once the app was started via your donor game in Steam. Alternatively: Shift+Tab in the game → right-click a friend → Remote Play Together.",
- "Installierte Spiele durchsuchen …": "Search installed games …",
  "Nur Spiele mit Remote Play Together zeigen": "Only show games with Remote Play Together",
  "Automatisch eintragen": "Set automatically",
  "Schreibt die Startoption in Steams localconfig.vdf (Steam muss dafür beendet sein; es wird ein Backup angelegt)": "Writes the launch option into Steam's localconfig.vdf (Steam must be closed; a backup is created)",
@@ -505,5 +504,11 @@
  "Gast-Link über Donor-Agent angefordert": "Requested guest link via donor agent",
  "Nur native Linux-Spiele zeigen (empfohlen – bei Proton-Spielen als Donor kommt beim Gast oft kein Bild an)": "Only show native Linux games (recommended – with Proton games as donor, guests often get no picture)",
  "   · Linux": "   · Linux",
- "   · Proton": "   · Proton"
+ "   · Proton": "   · Proton",
+ "Nur installierte Spiele zeigen": "Only show installed games",
+ "   · nicht installiert": "   · not installed",
+ "Nicht installiert": "Not installed",
+ "»{name}« ist nicht installiert. In Steam installieren und als Donor auswählen?": "“{name}” isn’t installed. Install it in Steam and choose it as donor?",
+ "Donor-Auswahl: %d weitere Spiele mit Remote Play Together in deiner Bibliothek (nicht installiert)": "Donor choice: %d more games with Remote Play Together in your library (not installed)",
+ "Spiele durchsuchen …": "Search games …"
 }

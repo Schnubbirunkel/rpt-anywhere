@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.6] – 2026-11-28
+
+### Changed
+- **Donor list shows all games of your library**, not only installed ones: games with Remote Play Together from Steam's app cache that your account owns (checked through Steam IPC, `BIsSubscribedApp`) are listed with *not installed*; picking one opens Steam's install dialog. *Only show installed games* switches back (off by default).
+
 ## [0.9.5] – 2026-11-28
 
 ### Added

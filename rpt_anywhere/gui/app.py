@@ -133,6 +133,7 @@ class MainWindow(QMainWindow):
         self.panel.guest_input.connect(self.rpw.set_input)
         self.panel.guest_remove.connect(self._remove_guest)
         self.rpw.ready.connect(self._rpw_ready)
+        self.rpw.owned.connect(self._rpw_owned)
         self.rpw.status.connect(self._rpw_status)
         self.rpw.friends.connect(self._rpw_friends)
         self.rpw.invite.connect(self._rpw_invite)
@@ -265,6 +266,39 @@ class MainWindow(QMainWindow):
         self.setup.set_apps(apps)
         self.rebuild_library()
         self._launch_pending()
+        self._known_rpt = None
+        self._find_donor_candidates()
+
+    def _find_donor_candidates(self):
+        """Not installed games with Remote Play Together from Steam's app cache (in a
+        thread), narrowed to owned ones through Steam IPC – for the donor list."""
+        if getattr(self, "_known_thread", None) and self._known_thread.isRunning():
+            return
+        steam, exclude = self.steam, {a.appid for a in (self.apps or [])}
+
+        class T(QThread):
+            done = Signal(list)
+
+            def run(self):
+                try:
+                    self.done.emit(steam.rpt_apps_known(exclude))
+                except Exception:       # noqa: BLE001
+                    log.debug("rpt_apps_known", exc_info=True)
+                    self.done.emit([])
+
+        def got(apps):
+            self._known_rpt = {a.appid: a for a in apps}
+            if apps and self.rpw.is_ready:
+                self.rpw.request_owned(list(self._known_rpt))
+        self._known_thread = T(self)
+        self._known_thread.done.connect(got)
+        self._known_thread.start()
+
+    def _rpw_owned(self, ids: list):
+        known = getattr(self, "_known_rpt", None) or {}
+        more = [known[i] for i in ids if i in known]
+        log.info(_('Donor-Auswahl: %d weitere Spiele mit Remote Play Together in deiner Bibliothek (nicht installiert)'), len(more))
+        self.setup.set_more_apps(more)
 
     def _launch_pending(self):
         if self.donor_mode and self.apps is not None:
@@ -575,6 +609,8 @@ class MainWindow(QMainWindow):
 
     def _rpw_ready(self, m: dict):
         self.rpw.send(f"nonsteam {self.cfg.nonsteam_capture}")
+        if getattr(self, "_known_rpt", None):
+            self.rpw.request_owned(list(self._known_rpt))
         self.user_label.setText(_('Angemeldet als {v0}').format(v0=m.get("name", "")))
         # the permanent shortcut of version 0.5.0 isn't needed any more
         sc = self.steam.own_shortcut() if self.steam.ok else None
