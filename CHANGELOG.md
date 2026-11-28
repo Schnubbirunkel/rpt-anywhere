@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.3] – 2026-11-28
+
+### Added
+- **Share my screen** checks for Wayland: there Steam can only capture the whole screen through PipeWire, which it only uses when started with `-pipewire`. Without it the guest gets no picture ("capture failed"); the app now explains how to fix it before sharing.
+- The log shows whether Steam's desktop streaming is switched on for screen sharing and non-Steam games.
+
 ## [0.6.2] – 2026-11-28
 
 ### Fixed

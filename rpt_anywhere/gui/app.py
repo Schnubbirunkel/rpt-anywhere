@@ -774,6 +774,25 @@ class MainWindow(QMainWindow):
         self.go(1)
         self.toast(_('Wähle zuerst ein Donor-Spiel.'), "warn")
 
+    def _desktop_capture_ok(self) -> bool:
+        """Under Wayland Steam can only capture the whole screen through PipeWire, which it
+        only uses when started with -pipewire. Without it the guest gets no picture."""
+        wayland = os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
+        pw = self.steam.pipewire_capture() if self.steam.ok else None
+        log.info(_('Bildschirm teilen: Wayland=%s, Steam mit -pipewire=%s'), wayland, pw)
+        if not wayland or pw is not False:
+            return True
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle(_('Bildschirm teilen'))
+        box.setText(_('Steam kann unter Wayland den ganzen Bildschirm nur über PipeWire aufnehmen – dein Steam läuft aber ohne <b>-pipewire</b>. Dein Gast bekommt dann kein Bild (»Aufnahme fehlgeschlagen«).'))
+        box.setInformativeText(_('So geht es: Steam beenden und mit <code>steam -pipewire</code> starten (oder <code>-pipewire</code> im Startmenü-Eintrag von Steam ergänzen). Beim ersten Teilen fragt dein Desktop, welcher Bildschirm geteilt werden soll – dort deinen Monitor wählen. Der Ton wird automatisch mit übertragen.<br><br>Steam-Spiele aus der Bibliothek brauchen das nicht – dort nimmt Steam das Spielfenster selbst auf.'))
+        box.setTextFormat(Qt.RichText)
+        later = box.addButton(_('Abbrechen'), QMessageBox.RejectRole)
+        box.addButton(_('Trotzdem teilen'), QMessageBox.AcceptRole)
+        box.exec()
+        return box.clickedButton() not in (None, later)
+
     def share_screen(self):
         """Like RPW's "Share my screen": Steam runs a temporary placeholder shortcut, so
         Remote Play Together shares the whole screen."""
@@ -784,6 +803,8 @@ class MainWindow(QMainWindow):
                 return
             if self.rpw.sharing:
                 self.toast(_('Bildschirm wird geteilt – starte dein Spiel ganz normal.'), "info")
+                return
+            if not self._desktop_capture_ok():
                 return
             self.rpw.play(_('Bildschirm teilen (RPT Anywhere)'), launcher_path(), str(Path.home()),
                           "--share-placeholder", kind="share")

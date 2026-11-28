@@ -112,6 +112,7 @@ German interface:
 
 - **"Steam IPC can't find Steam's Remote Play functions" / invites fail after a Steam update:** Steam renamed or removed functions. Check for an RPT Anywhere update (Settings → *Updates*). The **stable** Steam client is the target; with the Steam beta things may break first. `rpt-anywhere --diagnose` shows which branch you are on.
 - **Setup shows "Steam isn't running" / "not signed in":** start Steam and sign in, then click **Reconnect**. With a custom location set `RPTA_STEAMCLIENT=/path/to/steamclient.so`.
+- **Share my screen: the guest gets no picture / "capture failed" (Wayland):** Steam captures the whole screen under Wayland only through PipeWire. Quit Steam, start it with `steam -pipewire` (or add `-pipewire` to its menu entry) and pick your monitor when the desktop asks. Sound is included. Steam games from the library don't need this.
 - **Guest sees "Please wait" or "Host is busy":** Steam only shows guests the game while it is in front on your PC, and pauses guest input while Steam's overlay is open. Click the game / close the overlay with Shift+Tab.
 - **Nothing happens after clicking a non-Steam game:** the *IPC log* on the Setup page shows whether the temporary shortcut was created; the *Logs* tab shows the game's own output.
 - **Steam keeps showing a game as running:** a process of the last session is still alive. Use the emergency stop (Settings or Logs tab) or `rpt-anywhere --reset`.

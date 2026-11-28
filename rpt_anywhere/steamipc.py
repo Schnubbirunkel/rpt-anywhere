@@ -609,6 +609,7 @@ class Session:
             if not self.s.desktop_streaming():
                 self.s.set_desktop_streaming(True)
             self.desktop = True
+            log(f"non-Steam game: desktop streaming={self.s.desktop_streaming()}")
         if self.group_state in ("ready", "failed"):
             live = self.live_group()
             if live and app == self.group_app:
@@ -843,9 +844,11 @@ class Session:
             if not t["seen"]:
                 t["seen"] = True
                 self._save_temp()
-                if t["kind"] == "share" and not self.s.desktop_streaming():
-                    self.s.set_desktop_streaming(True)      # share the whole screen, not the placeholder
+                if t["kind"] == "share":
+                    if not self.s.desktop_streaming():
+                        self.s.set_desktop_streaming(True)  # share the whole screen, not the placeholder
                     self.desktop = True
+                    log(f"screen share running in Steam, desktop streaming={self.s.desktop_streaming()}")
         elif t["seen"] or time.time() - t["since"] > 45:
             if not t["seen"]:
                 emit(event="notice", message=f"Steam didn't start {t['name'] or 'the program'}.")

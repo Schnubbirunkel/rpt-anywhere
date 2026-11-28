@@ -473,5 +473,10 @@
  "Prüfsumme stimmt nicht – Download beschädigt, nichts wurde geändert.": "Checksum doesn’t match – download is damaged, nothing was changed.",
  "install.sh fehlt im Archiv.": "install.sh is missing from the archive.",
  "install.sh ist fehlgeschlagen (Code {code}) – Details im Log.": "install.sh failed (code {code}) – details in the log.",
- "Unerwarteter Inhalt im Archiv: {name}": "Unexpected content in the archive: {name}"
+ "Unerwarteter Inhalt im Archiv: {name}": "Unexpected content in the archive: {name}",
+ "Bildschirm teilen: Wayland=%s, Steam mit -pipewire=%s": "Share screen: Wayland=%s, Steam with -pipewire=%s",
+ "Steam kann unter Wayland den ganzen Bildschirm nur über PipeWire aufnehmen – dein Steam läuft aber ohne <b>-pipewire</b>. Dein Gast bekommt dann kein Bild (»Aufnahme fehlgeschlagen«).": "Under Wayland, Steam can only capture the whole screen through PipeWire – but your Steam is running without <b>-pipewire</b>. Your guest then gets no picture (“capture failed”).",
+ "So geht es: Steam beenden und mit <code>steam -pipewire</code> starten (oder <code>-pipewire</code> im Startmenü-Eintrag von Steam ergänzen). Beim ersten Teilen fragt dein Desktop, welcher Bildschirm geteilt werden soll – dort deinen Monitor wählen. Der Ton wird automatisch mit übertragen.<br><br>Steam-Spiele aus der Bibliothek brauchen das nicht – dort nimmt Steam das Spielfenster selbst auf.": "How to fix it: quit Steam and start it with <code>steam -pipewire</code> (or add <code>-pipewire</code> to Steam’s application menu entry). The first time you share, your desktop asks which screen to share – pick your monitor. Sound is sent along automatically.<br><br>Steam games from the library don’t need this – Steam captures the game window itself there.",
+ "Trotzdem teilen": "Share anyway",
+ "Bildschirm teilen": "Share screen"
 }
