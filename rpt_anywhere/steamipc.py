@@ -58,7 +58,8 @@ FR_GET_FRIEND_COUNT, FR_GET_FRIEND_BY_INDEX = 3, 4
 FR_GET_PERSONA_STATE, FR_GET_PERSONA_NAME, FR_GET_GAME_PLAYED = 6, 7, 8
 FR_REPLY_TO_FRIEND = 65
 APPS_GET_APP_DATA = 0
-RP_SESSION_COUNT, RP_SESSION_ID, RP_SESSION_NAME = 0, 1, 2
+# ISteamRemotePlay001: GetSessionCount, GetSessionID, GetSessionSteamID, GetSessionClientName, …
+RP_SESSION_COUNT, RP_SESSION_ID, RP_SESSION_STEAMID, RP_SESSION_NAME = 0, 1, 2, 3
 # IClientEngine: unnamed methods, fixed slots (as in OpenSteamworks / RPW), called guarded
 ENGINE_REMOTE_CLIENT_MANAGER, ENGINE_SHORTCUTS = 56, 58
 
@@ -574,7 +575,7 @@ class Session:
     def __init__(self, ipc: SteamIPC):
         self.s = ipc
         self.reset()
-        self.temp: dict | None = None        # {"app", "gameid", "kind", "seen", "since"}
+        self.temp: dict | None = self._load_temp()   # {"app", "gameid", "kind", "seen", "since", "name"}
         self.share_proc_marker = os.path.expanduser("~/.cache/rpt-anywhere/share.stop")
 
     def reset(self):
@@ -786,6 +787,29 @@ class Session:
         self.reset()
 
     # -------------------------------------------------------------- temporary shortcuts
+    # the temporary shortcut survives a restart of this helper (it stays in Steam until removed)
+    TEMP_FILE = os.path.expanduser("~/.cache/rpt-anywhere/ipc-temp.json")
+
+    def _load_temp(self):
+        try:
+            with open(self.TEMP_FILE) as fh:
+                t = json.load(fh)
+            t["since"] = time.time()
+            return t if t.get("app") and t.get("gameid") else None
+        except (OSError, ValueError, TypeError):
+            return None
+
+    def _save_temp(self):
+        try:
+            if self.temp:
+                os.makedirs(os.path.dirname(self.TEMP_FILE), exist_ok=True)
+                with open(self.TEMP_FILE, "w") as fh:
+                    json.dump(self.temp, fh)
+            elif os.path.exists(self.TEMP_FILE):
+                os.remove(self.TEMP_FILE)
+        except OSError:
+            pass
+
     def play(self, spec: dict) -> str:
         if not self.s.can_add_temporary():
             return "This Steam version doesn't let RPT Anywhere start programs."
@@ -800,6 +824,7 @@ class Session:
             return "Steam didn't start the program."
         self.temp = {"app": app, "gameid": gid, "kind": spec.get("kind", "play"), "seen": False,
                      "since": time.time(), "name": spec.get("name", "")}
+        self._save_temp()
         log(f"temporary shortcut {app} -> steam://rungameid/{gid}")
         emit(event="playing", appid=str(app), gameid=str(gid), kind=self.temp["kind"])
         return ""
@@ -808,18 +833,25 @@ class Session:
         if self.temp:
             self.s.remove_shortcut(self.temp["app"])
             self.temp = None
+            self._save_temp()
 
     def tick_temp(self, running: int):
         t = self.temp
         if not t:
             return
         if running == t["gameid"]:
-            t["seen"] = True
+            if not t["seen"]:
+                t["seen"] = True
+                self._save_temp()
+                if t["kind"] == "share" and not self.s.desktop_streaming():
+                    self.s.set_desktop_streaming(True)      # share the whole screen, not the placeholder
+                    self.desktop = True
         elif t["seen"] or time.time() - t["since"] > 45:
             if not t["seen"]:
                 emit(event="notice", message=f"Steam didn't start {t['name'] or 'the program'}.")
             self.s.remove_shortcut(t["app"])
             self.temp = None
+            self._save_temp()
 
     # -------------------------------------------------------------- status
     def status(self, running: int) -> dict:
@@ -960,6 +992,8 @@ def share_placeholder() -> int:
 
 
 def main(argv=None) -> int:
+    import faulthandler
+    faulthandler.enable(sys.stderr)        # a crash in Steam's code leaves a Python traceback in the log
     argv = sys.argv[1:] if argv is None else argv
     if "--share-placeholder" in argv:
         return share_placeholder()

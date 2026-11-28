@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.2] – 2026-11-28
+
+### Fixed
+- Steam IPC crashed (code 11) as soon as a guest connected: the name of a Remote Play session was read from the wrong slot of `ISteamRemotePlay` (`GetSessionSteamID` instead of `GetSessionClientName`). As a result the guest's stream failed and the app showed "Host active" with "?" and no players.
+- After a restart of the Steam IPC helper, a running game or screen share started through a temporary shortcut is picked up again (name, screen-share state, removing the shortcut afterwards).
+- Screen sharing switches Steam to desktop streaming as soon as Steam runs the placeholder, not only when the first invite is sent.
+
+### Added
+- A crash inside Steam's code now leaves a Python traceback in the log.
+
 ## [0.6.1] – 2026-11-28
 
 ### Fixed
