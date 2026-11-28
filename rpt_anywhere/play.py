@@ -53,7 +53,7 @@ X11_HINTS = {"SDL_VIDEODRIVER": "x11", "GDK_BACKEND": "x11", "QT_QPA_PLATFORM": 
 
 
 def force_x11(env: dict, game_env: dict) -> list[str]:
-    """Make toolkits use XWayland unless the game's own environment says otherwise.
+    """Ask toolkits to use XWayland unless the game's own environment says otherwise.
     Returns what was changed (for the log)."""
     if not env.get("WAYLAND_DISPLAY") or not env.get("DISPLAY") or "WAYLAND_DISPLAY" in game_env:
         return []
@@ -62,8 +62,9 @@ def force_x11(env: dict, game_env: dict) -> list[str]:
         if k not in game_env:
             env[k] = v
             changed.append(f"{k}={v}")
-    env.pop("WAYLAND_DISPLAY", None)        # toolkits without a hint fall back to X11, too
-    changed.append("WAYLAND_DISPLAY unset")
+    # WAYLAND_DISPLAY stays: programs that insist on Wayland (e.g. Electron apps started with
+    # --ozone-platform=wayland) would exit at once without it. For those add
+    # --ozone-platform=x11 to the game's arguments.
     return changed
 
 

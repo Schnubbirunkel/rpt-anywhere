@@ -1,9 +1,14 @@
 # Changelog
 
+## [0.7.3] – 2026-11-28
+
+### Fixed
+- Programs that insist on Wayland (e.g. Electron apps started with `--ozone-platform=wayland`) exited right away with 0.7.2, because `WAYLAND_DISPLAY` was removed. It stays now; only the toolkit hints for XWayland are set. For such programs add `--ozone-platform=x11` to the arguments in the edit dialog.
+
 ## [0.7.2] – 2026-11-28
 
 ### Changed
-- Games outside Steam are pushed onto XWayland under a Wayland session (`WAYLAND_DISPLAY` removed, `SDL_VIDEODRIVER=x11`, `QT_QPA_PLATFORM=xcb`, `GDK_BACKEND=x11`, `ELECTRON_OZONE_PLATFORM_HINT=x11`, …). Steam's Remote Play captures a game window through X11; a native Wayland window (e.g. Electron/Qt/SDL apps) can't be captured, so the guest got no picture. A game's own environment settings in the edit dialog take precedence; the game log shows what was changed.
+- Games outside Steam are pushed onto XWayland under a Wayland session (`SDL_VIDEODRIVER=x11`, `QT_QPA_PLATFORM=xcb`, `GDK_BACKEND=x11`, `ELECTRON_OZONE_PLATFORM_HINT=x11`, …). Steam's Remote Play captures a game window through X11; a native Wayland window (e.g. Electron/Qt/SDL apps) can't be captured, so the guest got no picture. A game's own environment settings in the edit dialog take precedence; the game log shows what was changed.
 
 ## [0.7.1] – 2026-11-28
 
