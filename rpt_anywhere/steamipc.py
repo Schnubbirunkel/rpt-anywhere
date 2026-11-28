@@ -139,6 +139,36 @@ class Module:
             return 0
         return struct.unpack("<Q", C.string_at(addr, 8))[0]
 
+    @staticmethod
+    def obj_ptr(addr: int) -> int:
+        """First pointer of an object anywhere in this process (heap, .bss, …) – the
+        vtable pointer. Interface objects usually live outside the file mappings."""
+        if not addr or addr % 8:
+            return 0
+        for _ in range(2):
+            for lo, hi in _process_maps(refresh=_ > 0):
+                if lo <= addr and addr + 8 <= hi:
+                    return struct.unpack("<Q", C.string_at(addr, 8))[0]
+        return 0
+
+
+_MAPS: list[tuple[int, int]] = []
+
+
+def _process_maps(refresh: bool = False) -> list[tuple[int, int]]:
+    """Readable mappings of this process."""
+    global _MAPS
+    if refresh or not _MAPS:
+        out = []
+        with open("/proc/self/maps") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].startswith("r"):
+                    lo, hi = (int(x, 16) for x in parts[0].split("-"))
+                    out.append((lo, hi))
+        _MAPS = out
+    return _MAPS
+
 
 _LEA = re.compile(rb"(?=([\x48\x4C\x49\x4D])\x8D([\x05\x0D\x15\x1D\x25\x2D\x35\x3D]))")
 _IDENT = re.compile(rb"^[A-Za-z_][A-Za-z0-9_]{5,}$")
@@ -167,7 +197,7 @@ def names_in(mod: Module, fn: int) -> list[tuple[str, int]]:
 
 def scan_vtable(mod: Module, iface: int) -> dict[str, int]:
     """name -> vtable slot for an interface object living in `mod`."""
-    vt = mod.ptr(iface)
+    vt = Module.obj_ptr(iface)
     if not vt or not mod.end_of(vt):
         return {}
     vt_end = mod.end_of(vt)
@@ -343,13 +373,16 @@ class SteamIPC:
 
     def _engine_getter(self, engine: Iface, slot: int, argtypes, *args) -> int:
         """engine->slot(...) returning an interface – only if slot and result live in Steam's module."""
-        vt = self.mod.ptr(engine.ptr)
-        fn = self.mod.ptr(vt + 8 * slot) if vt else 0
+        vt = Module.obj_ptr(engine.ptr)
+        if not vt or not self.mod.end_of(vt):
+            log(f"engine object {engine.ptr:#x} has no vtable in steamclient.so (vtable {vt:#x})")
+            return 0
+        fn = self.mod.ptr(vt + 8 * slot)
         if not fn or not self.mod.end_of(fn):
             log(f"engine slot {slot} does not point into steamclient.so")
             return 0
         got = engine.call(slot, C.c_void_p, argtypes, *args) or 0
-        gvt = self.mod.ptr(got) if got else 0
+        gvt = Module.obj_ptr(got) if got else 0
         if not got or not gvt or not self.mod.end_of(self.mod.ptr(gvt)):
             log(f"engine slot {slot} returned {got:#x}, not an interface of steamclient.so")
             return 0

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.1] – 2026-11-28
+
+### Fixed
+- Steam IPC failed with "engine slot 56 does not point into steamclient.so" / "Steam's Remote Play manager was not found" on real Steam clients: the interface objects live on the heap, and the safety check only allowed reading inside steamclient.so's file mappings. Object pointers are now checked against all readable mappings of the process; vtables and methods still have to be inside steamclient.so.
+- The test double of steamclient.so now allocates its interfaces on the heap like Steam does, so this case is covered.
+
 ## [0.6.0] – 2026-11-28
 
 ### Changed
