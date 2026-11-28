@@ -122,6 +122,7 @@ German interface:
 - **Steam IPC uses Steam's internal, undocumented functions.** Finding them by name survives most Steam updates, but a bigger change can break it until RPT Anywhere is updated.
 - **Flatpak Steam** runs in a sandbox; the connection works best with the native Steam package of your distribution.
 - **No screen sharing:** sharing the whole desktop (as Remote Play Whatever offers) was removed – on Linux/Wayland Steam only captures it through PipeWire, and that gave about one frame every few seconds and no sound.
+- **Games outside Steam need a native Linux donor game** (Settings → *Stream games outside Steam as* → *Through a donor game*; the donor list filters for native games). Windows games are started with Proton outside Steam's runtime container, because inside it guests only see "Please wait".
 - **Anti-cheat and DRM launchers** (EA app, Ubisoft Connect) may still refuse to run guests' input or the game outside their launcher.
 
 ## Adding a language

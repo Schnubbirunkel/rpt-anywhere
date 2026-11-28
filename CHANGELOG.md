@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.7] – 2026-11-28
+
+### Fixed
+- **Windows games outside Steam stayed on "Please wait" for guests (donor mode):** a native Linux game inside a native donor game was streamed, the same setup with a Windows game through Proton wasn't. The difference was Steam's runtime container (`SteamLinuxRuntime_*/_v2-entry-point`): inside it Steam can't tie the picture to the donor game. Proton is now started directly, without the container. Settings → Proton → *Start Proton inside the Steam runtime container* switches back for games that need it.
+
 ## [0.9.6] – 2026-11-28
 
 ### Changed

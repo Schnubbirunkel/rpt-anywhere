@@ -109,6 +109,7 @@ Die Ausgabe der Kommandozeile folgt der in der App eingestellten Sprache; mit `R
 - **Steam IPC nutzt Steams interne, undokumentierte Funktionen.** Die Suche über Namen übersteht die meisten Steam-Updates, eine größere Änderung kann es aber kaputt machen, bis RPT Anywhere aktualisiert ist.
 - **Flatpak-Steam** läuft in einer Sandbox; die Verbindung klappt am zuverlässigsten mit dem nativen Steam-Paket deiner Distribution.
 - **Kein Bildschirm teilen:** Den ganzen Desktop zu teilen (wie bei Remote Play Whatever) wurde entfernt – unter Linux/Wayland nimmt Steam ihn nur über PipeWire auf, und das ergab etwa ein Bild alle paar Sekunden und keinen Ton.
+- **Spiele außerhalb von Steam brauchen ein natives Linux-Donor-Spiel** (Einstellungen → *Spiele außerhalb von Steam übertragen als* → *Über ein Donor-Spiel*; die Donor-Liste filtert nach nativen Spielen). Windows-Spiele startet RPT Anywhere mit Proton außerhalb von Steams Laufzeitcontainer, weil Gäste darin nur „Bitte warten“ sehen.
 - **Anti-Cheat und DRM-Launcher** (EA App, Ubisoft Connect) können Eingaben der Gäste oder den Start außerhalb ihres Launchers weiterhin verweigern.
 
 ## Weitere Sprache hinzufügen
