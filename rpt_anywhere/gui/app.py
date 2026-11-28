@@ -380,11 +380,15 @@ class MainWindow(QMainWindow):
                    else _('Keine neuen Nicht-Steam-Verknüpfungen gefunden.'), "ok" if added else "info")
 
     def import_launcher(self, which: str):
-        """Import installed games from Heroic or Lutris (in a thread: covers are downloaded)."""
+        """Import installed games from other launchers (in a thread: covers are downloaded)."""
         from .. import importers
         if getattr(self, "_import_thread", None) and self._import_thread.isRunning():
             return
-        fn = importers.import_heroic if which == "heroic" else importers.import_lutris
+        if which == "all":
+            fn, label_ = importers.import_all, _('allen Launchern')
+        else:
+            label_, one = importers.IMPORTERS[which]
+            fn = lambda: [one()]        # noqa: E731
 
         class T(QThread):
             done = Signal(object)
@@ -396,26 +400,35 @@ class MainWindow(QMainWindow):
                     log.exception("import")
                     self.done.emit(e)
 
-        def finished(res):
-            if isinstance(res, Exception):
-                self.toast(_('Import fehlgeschlagen: {e}').format(e=res), "err")
+        def finished(results):
+            if isinstance(results, Exception):
+                self.toast(_('Import fehlgeschlagen: {e}').format(e=results), "err")
                 return
-            if not res.found:
-                self.toast(_('{src} ist nicht installiert (keine Einstellungen gefunden).').format(src=res.source), "warn")
-                return
-            added, updated = importers.merge(self.cfg.games, res.games)
+            parts, total, skipped = [], 0, 0
+            for res in results:
+                if not res.found:
+                    if which != "all":
+                        self.toast(_('{src} ist nicht installiert (keine Einstellungen gefunden).').format(src=res.source), "warn")
+                        return
+                    continue
+                added, updated = importers.merge(self.cfg.games, res.games)
+                for sk in res.skipped:
+                    log.info(_('%s: übersprungen – %s'), res.source, sk)
+                log.info(_('%s: %s Spiel(e) neu, %s aktualisiert'), res.source, added, updated)
+                parts.append(f"{res.source} {added}")
+                total += added + updated
+                skipped += len(res.skipped)
             self.cfg.save()
             self.rebuild_library()
-            for s in res.skipped:
-                log.info(_('%s: übersprungen – %s'), res.source, s)
-            log.info(_('%s: %s Spiel(e) neu, %s aktualisiert'), res.source, added, updated)
-            msg = _('{src}: {added} Spiel(e) importiert, {updated} aktualisiert.').format(
-                src=res.source, added=added, updated=updated)
-            if res.skipped:
-                msg += " " + _('{n} übersprungen (Details im Log).').format(n=len(res.skipped))
-            self.toast(msg, "ok" if added or updated else "info")
+            if not parts:
+                self.toast(_('Keinen unterstützten Launcher gefunden.'), "warn")
+                return
+            msg = _('Importiert: {list}').format(list=", ".join(parts))
+            if skipped:
+                msg += " · " + _('{n} übersprungen (Details im Log).').format(n=skipped)
+            self.toast(msg, "ok" if total else "info")
 
-        self.toast(_('Lese Spiele aus {src} …').format(src="Heroic" if which == "heroic" else "Lutris"), "info")
+        self.toast(_('Lese Spiele aus {src} …').format(src=label_), "info")
         self._import_thread = T(self)
         self._import_thread.done.connect(finished)
         self._import_thread.start()
@@ -694,7 +707,7 @@ class MainWindow(QMainWindow):
         if self.via_steam(g):
             self._launch_via_steam(g)
             return
-        if self.rpw_wanted():
+        if self.rpw_wanted() and self.cfg.nonsteam_capture != "donor":
             self._launch_via_shortcut(g)
             return
         if not self.donor_mode:
@@ -805,7 +818,7 @@ class MainWindow(QMainWindow):
     def donor_target(self) -> tuple[str, str] | None:
         """(steam:// URL, name) that makes Steam start the agent through the donor game
         (old way, only with Steam IPC switched off)."""
-        if self.cfg.donor_appid and not self.cfg.use_rpw:
+        if self.cfg.donor_appid and (not self.cfg.use_rpw or self.cfg.nonsteam_capture == "donor"):
             return f"steam://rungameid/{self.cfg.donor_appid}", self.cfg.donor_name
         return None
 
@@ -1136,12 +1149,19 @@ class MainWindow(QMainWindow):
                                       S.WARN if not err else S.ERR, bool(err), _('Zur Einrichtung'))
                 button(lambda: self.go(1))
             elif g:
-                text = (_('Steam streamt »{name}« unter seiner eigenen AppID.') if g.get("steam")
-                        else _('Steam streamt »{name}« als Nicht-Steam-Spiel.')).format(name=g.get("name", "?"))
+                dname = g.get("name") if g.get("name") not in (None, "", "?") else (self.cfg.donor_name or "?")
+                if self.donor_mode and self.game_is_running():
+                    text = _('Steam streamt »{name}« über das Donor-Spiel »{donor}«.').format(
+                        name=self.running_name(), donor=dname)
+                elif self.donor_mode:
+                    text = _('Donor-Spiel »{donor}« läuft – klick auf ein Spiel außerhalb von Steam.').format(donor=dname)
+                else:
+                    text = (_('Steam streamt »{name}« unter seiner eigenen AppID.') if g.get("steam")
+                            else _('Steam streamt »{name}« als Nicht-Steam-Spiel.')).format(name=g.get("name", "?"))
                 self.panel.set_status(_('Host aktiv'), text + " " + who, S.OK, True, _('Session beenden'))
                 button(self.end_rpw_session)
                 self.panel.set_invites_enabled(True)
-                if not self.steam_game and not self.ext_game and g.get("name"):
+                if not self.steam_game and not self.ext_game and not self.donor_mode and g.get("name"):
                     self.panel.set_now(g.get("name"), _('Von Steam gestartet – Gäste sehen dieses Spiel.'))
             else:
                 self.panel.set_status(_('Bereit'), _('Klick auf ein Spiel – Steam startet es, danach kannst du einladen.'),

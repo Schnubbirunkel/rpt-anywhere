@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.0] – 2026-11-28
+
+### Added
+- **More imports:** Faugus Launcher (`games.json`, started with `faugus-launcher --game <id>` like its Steam shortcuts), Kisel (its `*.kisel.desktop` shortcuts), Xodus Nexus (installed games from `launcher-state.json`, started through its `launch-game` helper) and Recomp Launcher / GitHub Launcher (installed recomps, started directly). *From all launchers found* imports everything at once.
+- **Games outside Steam through a donor game, while Steam games stay on Steam IPC** (Settings → *Stream games outside Steam as* → *Through a donor game*). The game then runs inside a real Steam game with Remote Play Together, like the old way where guests got a picture. The donor setup shows on the Setup page in this mode.
+
+### Fixed
+- *Non-Steam games from Steam* in the import menu did nothing; the import button showed two arrows.
+
 ## [0.8.0] – 2026-11-28
 
 ### Added

@@ -6,9 +6,13 @@ Standard library only (Lutris' YAML is read with a small parser if PyYAML is mis
 """
 from __future__ import annotations
 
+import base64
+import configparser
 import json
 import os
 import re
+import shlex
+import shutil
 import sqlite3
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -379,6 +383,262 @@ def import_lutris() -> ImportResult:
                     break
             res.games.append(g)
     return res
+
+
+# =========================================================================== desktop files
+def _desktop_dirs() -> list[Path]:
+    dirs = [HOME / ".local/share/applications", HOME / ".local/share/flatpak/exports/share/applications"]
+    try:
+        cfg = (HOME / ".config/user-dirs.dirs").read_text()
+        m = re.search(r'XDG_DESKTOP_DIR="([^"]+)"', cfg)
+        if m:
+            dirs.append(Path(m.group(1).replace("$HOME", str(HOME))))
+    except OSError:
+        pass
+    dirs += [HOME / "Desktop", HOME / "Schreibtisch"]
+    out, seen = [], set()
+    for d in dirs:
+        if d.is_dir() and d.resolve() not in seen:
+            seen.add(d.resolve())
+            out.append(d)
+    return out
+
+
+def _read_desktop(p: Path) -> dict:
+    cp = configparser.RawConfigParser(strict=False, interpolation=None)
+    cp.optionxform = str
+    try:
+        cp.read_string(p.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, configparser.Error):
+        return {}
+    return dict(cp["Desktop Entry"]) if cp.has_section("Desktop Entry") else {}
+
+
+def _clean_exec(cmd: str) -> str:
+    """Exec= line without field codes (%f, %U, …) and Flatpak's @@ file markers."""
+    try:
+        parts = shlex.split(cmd)
+    except ValueError:
+        return cmd
+    parts = [a for a in parts if not re.fullmatch(r"%[a-zA-Z]", a) and a not in ("@@", "@@u")]
+    parts = [a for a in parts if a != "--file-forwarding"]
+    return " ".join(shlex.quote(a) for a in parts)
+
+
+def _image_from_icon(icon: str) -> str:
+    return icon if icon and os.path.isabs(icon) and icon.lower().endswith((".png", ".jpg", ".jpeg")) \
+        and os.path.exists(icon) else ""
+
+
+# =========================================================================== Faugus Launcher
+def import_faugus() -> ImportResult:
+    res = ImportResult("Faugus Launcher")
+    variants = [(HOME / ".local/share/faugus-launcher", False),
+                (HOME / ".var/app/io.github.Faugus.faugus-launcher/data/faugus-launcher", True)]
+    for data, flatpak in variants:
+        games = _json(data / "games.json")
+        if games is None:
+            continue
+        res.found = True
+        if flatpak:
+            base = "flatpak run --command=/app/bin/faugus-launcher io.github.Faugus.faugus-launcher"
+        else:
+            base = shlex.quote(shutil.which("faugus-launcher") or "faugus-launcher")
+        for e in games if isinstance(games, list) else []:
+            gid, title = str(e.get("gameid") or ""), e.get("title") or ""
+            if not gid:
+                continue
+            if e.get("runner") == "Steam":
+                res.skipped.append(f"{title} (Steam game – it's in the library already)")
+                continue
+            g = Game(name=title or gid, runner="command", exe=f"{base} --game {shlex.quote(gid)}",
+                     workdir=str(Path(e.get("path") or "").parent) if e.get("path") else "",
+                     source=f"faugus:{gid}")
+            for p in (data / "banners" / f"{gid}.png", Path(e.get("cover") or "/nonexistent"),
+                      data / "covers" / f"{gid}.png", Path(e.get("icon") or "/nonexistent")):
+                if p.is_file():
+                    g.image = str(p)
+                    break
+            res.games.append(g)
+    return res
+
+
+# =========================================================================== Kisel
+def import_kisel() -> ImportResult:
+    """Kisel has no library of its own: its games are its desktop shortcuts (*.kisel.desktop)."""
+    res = ImportResult("Kisel")
+    res.found = bool(shutil.which("kisel")) or (HOME / ".var/app/io.github.seinedkoda.kisel").is_dir() \
+        or (HOME / ".config/kisel").is_dir()
+    seen = set()
+    for d in _desktop_dirs():
+        for f in sorted(d.glob("*.kisel.desktop")):
+            if f.name in seen:
+                continue
+            seen.add(f.name)
+            res.found = True
+            e = _read_desktop(f)
+            cmd = _clean_exec(e.get("Exec", ""))
+            if not cmd:
+                res.skipped.append(f"{f.name} (no Exec line)")
+                continue
+            exe = ""
+            try:
+                parts = shlex.split(cmd)
+                exe = next((a for a in reversed(parts) if a.lower().endswith((".exe", ".bat", ".msi", ".lnk"))), "")
+            except ValueError:
+                pass
+            g = Game(name=e.get("Name") or f.name[:-len(".kisel.desktop")], runner="command", exe=cmd,
+                     workdir=str(Path(exe).parent) if exe else "", source=f"kisel:{f.name}",
+                     image=_image_from_icon(e.get("Icon", "")))
+            res.games.append(g)
+    return res
+
+
+# =========================================================================== Xodus Nexus
+def import_nexus() -> ImportResult:
+    res = ImportResult("Xodus Nexus")
+    jobs = []
+    for prof in (HOME / ".config/xodus-nexus", HOME / ".config/Nexus Launcher"):
+        state = _json(prof / "launcher-state.json")
+        if state is None:
+            continue
+        res.found = True
+        entry = prof / "shortcuts" / "launch-game"
+        for e in state.get("games") or []:
+            gid, title = str(e.get("id") or ""), e.get("title") or ""
+            if not gid:
+                continue
+            if e.get("installState") not in ("ready", "imported"):
+                res.skipped.append(f"{title or gid} (not fully installed)")
+                continue
+            if not entry.exists():
+                res.skipped.append(f"{title or gid} (open Xodus Nexus once so it creates its launch helper)")
+                continue
+            g = Game(name=title or gid, runner="command",
+                     exe=f"/bin/sh {shlex.quote(str(entry))} {shlex.quote(gid)}",
+                     workdir=e.get("path") or "", source=f"nexus:{gid}")
+            data_url = e.get("coverDataUrl") or ""
+            if data_url.startswith("data:image/"):
+                try:
+                    head, b64 = data_url.split(",", 1)
+                    ext = ".png" if "png" in head else ".jpg"
+                    COVERS.mkdir(parents=True, exist_ok=True)
+                    dest = COVERS / f"nexus-{re.sub(r'[^A-Za-z0-9_-]+', '_', gid)}{ext}"
+                    dest.write_bytes(base64.b64decode(b64))
+                    g.image = str(dest)
+                except (ValueError, OSError):
+                    pass
+            res.games.append(g)
+            jobs.append((g, e.get("coverUrl") or "", f"nexus-{gid}"))
+    _fetch_covers(jobs)
+    return res
+
+
+# =========================================================================== Recomp / GitHub Launcher
+_RECOMP_BIN = re.compile(r"(githublauncher|n64recomplauncher|recomplauncher)", re.I)
+
+
+def _recomp_dirs() -> list[Path]:
+    """Folders of a (portable) GithubLauncher / N64RecompLauncher installation."""
+    found: list[Path] = []
+    # 1) launchers referenced by its desktop shortcuts ("… --run <name>")
+    for d in _desktop_dirs():
+        for f in d.glob("*.desktop"):
+            ex = _read_desktop(f).get("Exec", "")
+            try:
+                parts = shlex.split(ex)
+            except ValueError:
+                continue
+            if parts and _RECOMP_BIN.search(os.path.basename(parts[0])) and "--run" in parts:
+                found.append(Path(parts[0]).resolve().parent)
+    # 2) usual places for portable apps
+    for base in (HOME / "Applications", HOME / "Games", HOME / ".local/share", HOME / "Downloads",
+                 HOME / "Programme", HOME / "Apps", HOME / "opt"):
+        if not base.is_dir():
+            continue
+        for depth_glob in ("*", "*/*"):
+            for p in base.glob(depth_glob):
+                if p.is_file() and _RECOMP_BIN.search(p.name) and os.access(p, os.X_OK):
+                    found.append(p.parent)
+    out, seen = [], set()
+    for d in found:
+        if d not in seen and ((d / "settings.json").exists() or (d / "Apps").is_dir()):
+            seen.add(d)
+            out.append(d)
+    return out
+
+
+def _pick_executable(folder: Path) -> str:
+    sel = folder / "selected_executable.txt"
+    if sel.exists():
+        p = sel.read_text(errors="replace").strip()
+        if os.path.exists(p):
+            return p
+    cands = []
+    for p in list(folder.glob("*")) + list(folder.glob("*/*")):
+        if not p.is_file() or p.suffix.lower() in (".so", ".txt", ".json", ".md", ".png", ".ini", ".cfg", ".dll"):
+            continue
+        try:
+            head = p.open("rb").read(4)
+        except OSError:
+            continue
+        if (head == b"\x7fELF" and os.access(p, os.X_OK)) or p.suffix.lower() in (".appimage",):
+            cands.append(p)
+        elif p.suffix.lower() == ".exe":
+            cands.append(p)
+    # native before Windows, shallow before deep, larger (the game) before small helpers
+    cands.sort(key=lambda p: (p.suffix.lower() == ".exe", len(p.relative_to(folder).parts),
+                              -p.stat().st_size))
+    return str(cands[0]) if cands else ""
+
+
+def import_recomp() -> ImportResult:
+    res = ImportResult("Recomp Launcher")
+    for d in _recomp_dirs():
+        res.found = True
+        settings = _json(d / "settings.json") or {}
+        apps_dir = Path(os.path.expanduser(settings.get("AppsPath") or "")) if settings.get("AppsPath") else d / "Apps"
+        names = {}
+        for e in ((_json(d / "apps.json") or {}).get("apps") or []):
+            if e.get("folderName"):
+                names[e["folderName"]] = e.get("name") or e["folderName"]
+        if not apps_dir.is_dir():
+            continue
+        for folder in sorted(p for p in apps_dir.iterdir() if p.is_dir()):
+            exe = _pick_executable(folder)
+            name = names.get(folder.name) or re.sub(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Za-z])", " ", folder.name).replace("_", " ")
+            if not exe:
+                res.skipped.append(f"{name} (no start file – not downloaded yet?)")
+                continue
+            g = Game(name=name, runner="proton" if exe.lower().endswith(".exe") else "native", exe=exe,
+                     workdir=str(Path(exe).parent), source=f"recomp:{folder.name}")
+            icons = d / "Cache" / "Icons"
+            if icons.is_dir():
+                hit = next((p for p in icons.glob(f"{folder.name}*") if p.suffix.lower() in (".png", ".jpg")), None)
+                if hit:
+                    g.image = str(hit)
+            res.games.append(g)
+    return res
+
+
+IMPORTERS = {
+    "heroic": ("Heroic", import_heroic),
+    "lutris": ("Lutris", import_lutris),
+    "faugus": ("Faugus Launcher", import_faugus),
+    "kisel": ("Kisel", import_kisel),
+    "nexus": ("Xodus Nexus", import_nexus),
+    "recomp": ("Recomp Launcher", import_recomp),
+}
+
+
+def import_all() -> list[ImportResult]:
+    out = []
+    for _key, (_name, fn) in IMPORTERS.items():
+        try:
+            out.append(fn())
+        except Exception as e:      # noqa: BLE001 – one broken launcher mustn't stop the rest
+            log.warning("import %s: %s", _name, e)
+    return out
 
 
 # =========================================================================== shared

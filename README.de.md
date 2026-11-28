@@ -25,7 +25,7 @@ Steam-Spiele ohne Remote-Play-Together-Unterstützung – auch mit Kopierschutz,
 - **Einladen mit einem Klick** – Freundesliste mit Online-Status, Gast-Links für Leute ohne Steam-Account (landen automatisch in der Zwischenablage), verbundene Mitspieler mit Schaltern für Tastatur/Maus/Controller pro Gast und Entfernen-Knopf
 - **Nichts herunterzuladen** – die Verbindung zu Steam (Steam IPC) ist eingebaut; kein Zusatzprogramm, keine feste Verknüpfung
 - **Eingebauter Updater** – findet neue Releases auf GitHub, prüft die Prüfsumme und installiert sie mit einem Klick
-- **Schöne Bibliothek** – Cover, Favoriten, Suche und Filter, Spiele per Drag & Drop hinzufügen, **Import aus Heroic, Lutris** und deiner Nicht-Steam-Verknüpfungen aus Steam
+- **Schöne Bibliothek** – Cover, Favoriten, Suche und Filter, Spiele per Drag & Drop hinzufügen, **Import aus Heroic, Lutris, Faugus, Kisel, Xodus Nexus und Recomp Launcher** und deiner Nicht-Steam-Verknüpfungen aus Steam
 - **Live-Logs** in der App, ein **IPC-Log** aller Aufrufe an Steam, ein **Notaus** und ein **Diagnose**-Befehl für die Fehlersuche
 - Oberfläche auf **Englisch und Deutsch** (in den Einstellungen umschaltbar, weitere Sprachen willkommen)
 
@@ -73,7 +73,7 @@ Hast du Version 0.5.0 benutzt, wird deren feste Verknüpfung „RPT Anywhere“ 
 - **Klick auf ein Steam-Spiel:** Steam startet es; sobald es läuft, kannst du einladen. Die Session gehört zu diesem Spiel, Steam zeigt es deinen Freunden also wie gewohnt an.
 - **Klick auf ein anderes Spiel:** Steam startet es als temporäres Nicht-Steam-Spiel; sobald es läuft, kannst du einladen. Nach Spielende verschwindet die Verknüpfung wieder.
 - **Einladen** im rechten Bereich: Freunde direkt einladen oder einen **Gast-Link erstellen**. Verbundene Mitspieler stehen unter *Mitspieler*; du kannst pro Gast Tastatur, Maus und Controller freigeben oder einen Gast entfernen.
-- **Spiele importieren:** **Spiele importieren ▾** → *Aus Heroic* (GOG, Epic, Amazon, von Hand hinzugefügte), *Aus Lutris* (Wine- und Linux-Spiele) oder *Nicht-Steam-Spiele aus Steam*. RPT Anywhere übernimmt Startdatei, Argumente, Wine-/Proton-Version, Prefix und Umgebungsvariablen, die Spiele starten also wie dort; erneutes Importieren aktualisiert sie.
+- **Spiele importieren:** **Spiele importieren** → *Aus allen gefundenen Launchern* oder einzeln aus *Heroic* (GOG, Epic, Amazon, von Hand hinzugefügte), *Lutris* (Wine- und Linux-Spiele), *Faugus Launcher*, *Kisel* (dessen Desktop-Verknüpfungen), *Xodus Nexus* (Xbox/Game Pass), *Recomp Launcher* (GitHub/N64 Recomp Launcher) oder *Nicht-Steam-Spiele aus Steam*. Bei Heroic und Lutris übernimmt RPT Anywhere Startdatei, Argumente, Wine-/Proton-Version, Prefix und Umgebungsvariablen; Faugus-, Kisel- und Xodus-Nexus-Spiele startet es über den Launcher selbst (wie deren eigene Steam-Verknüpfungen), damit alle ihre Einstellungen gelten. Erneutes Importieren aktualisiert bereits importierte Spiele.
 - **Spiele von Hand hinzufügen:** **＋ Spiel hinzufügen** oder Datei ins Fenster ziehen. Startarten: *Linux nativ*, *Proton* (eigener Prefix pro Spiel, Steam Linux Runtime wie bei Steam selbst), *Wine*, *Befehl / Skript*. Installierte Steam-Spiele erscheinen automatisch.
 - **Rechtsklick auf ein Spiel:** bearbeiten, Favorit, Ordner öffnen, Log anzeigen, ausblenden.
 - Schaltest du Steam IPC in den Einstellungen aus, läuft alles wie in früheren Versionen über ein Donor-Spiel.

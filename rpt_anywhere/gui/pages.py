@@ -59,7 +59,7 @@ class LibraryPage(QWidget):
     menu = Signal(str, QPoint)
     add = Signal()
     import_shortcuts = Signal()
-    import_from = Signal(str)          # "heroic" | "lutris"
+    import_from = Signal(str)          # key of importers.IMPORTERS or "all"
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -76,12 +76,19 @@ class LibraryPage(QWidget):
         self.count = label(_('Lade Spiele …'), "Muted")
         tcol.addWidget(self.count)
         top.addLayout(tcol, 1)
-        imp = QPushButton(_('Spiele importieren ▾'))
+        imp = QPushButton(_('Spiele importieren'))
         imp.setToolTip(_('Übernimmt installierte Spiele aus Heroic, Lutris oder deine Nicht-Steam-Spiele aus Steam'))
         menu = QMenu(imp)
+        menu.addAction(_('Aus allen gefundenen Launchern'), lambda: self.import_from.emit("all"))
+        menu.addSeparator()
         menu.addAction(_('Aus Heroic (GOG, Epic, Amazon)'), lambda: self.import_from.emit("heroic"))
         menu.addAction(_('Aus Lutris'), lambda: self.import_from.emit("lutris"))
-        menu.addAction(_('Nicht-Steam-Spiele aus Steam'), self.import_shortcuts)
+        menu.addAction(_('Aus Faugus Launcher'), lambda: self.import_from.emit("faugus"))
+        menu.addAction(_('Aus Kisel (Verknüpfungen)'), lambda: self.import_from.emit("kisel"))
+        menu.addAction(_('Aus Xodus Nexus (Xbox/Game Pass)'), lambda: self.import_from.emit("nexus"))
+        menu.addAction(_('Aus Recomp Launcher'), lambda: self.import_from.emit("recomp"))
+        menu.addSeparator()
+        menu.addAction(_('Nicht-Steam-Spiele aus Steam'), lambda: self.import_shortcuts.emit())
         imp.setMenu(menu)
         addb = QPushButton(_('＋  Spiel hinzufügen'))
         addb.setObjectName("Primary")
@@ -430,8 +437,10 @@ class SetupPage(QWidget):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(16)
         v_outer.addWidget(self.legacy)
-        v.addWidget(label(_('Donor-Spiel (alter Weg)'), "H2"))
-        v.addWidget(label(_('Steam IPC ist in den Einstellungen ausgeschaltet. Dann laufen alle Spiele über ein installiertes Steam-Spiel mit Remote-Play-Together-Unterstützung als <b>Donor</b>: Steam startet statt des Spiels diese App, und alles, was du von hier startest, streamt Steam als dieses Spiel. Am Donor-Spiel selbst wird nichts verändert, nur seine Startoptionen.'), "Small", wrap=True))
+        self.legacy_title = label(_('Donor-Spiel (alter Weg)'), "H2")
+        v.addWidget(self.legacy_title)
+        self.legacy_text = label("", "Small", wrap=True)
+        v.addWidget(self.legacy_text)
 
         # ---- step 1
         c1, v1 = card()
@@ -570,7 +579,14 @@ class SetupPage(QWidget):
     def refresh_state(self):
         cfg = self.cfg
         self._refresh_rpw()
-        self.legacy.setVisible(not cfg.use_rpw)
+        hybrid = cfg.use_rpw and cfg.nonsteam_capture == "donor"
+        self.legacy.setVisible(not cfg.use_rpw or hybrid)
+        if hybrid:
+            self.legacy_title.setText(_('Donor-Spiel für Spiele außerhalb von Steam'))
+            self.legacy_text.setText(_('Spiele außerhalb von Steam laufen über ein installiertes Steam-Spiel mit Remote-Play-Together-Unterstützung als <b>Donor</b>: Steam startet das Donor-Spiel, RPT Anywhere startet darin dein Spiel, und Steam überträgt es als dieses Steam-Spiel – so wie Steam-Spiele, deren Bild bei deinen Gästen ankommt. Steam-Spiele laufen weiter direkt. Am Donor-Spiel selbst wird nichts verändert, nur seine Startoptionen.'))
+        else:
+            self.legacy_title.setText(_('Donor-Spiel (alter Weg)'))
+            self.legacy_text.setText(_('Steam IPC ist in den Einstellungen ausgeschaltet. Dann laufen alle Spiele über ein installiertes Steam-Spiel mit Remote-Play-Together-Unterstützung als <b>Donor</b>: Steam startet statt des Spiels diese App, und alles, was du von hier startest, streamt Steam als dieses Spiel. Am Donor-Spiel selbst wird nichts verändert, nur seine Startoptionen.'))
         self.opts.setText(donor_launch_options())
         if cfg.donor_appid:
             self.donor_sel.setText(_('Gewählt: <b>{donor_name}</b> (AppID {donor_appid})').format(donor_name=cfg.donor_name, donor_appid=cfg.donor_appid))
@@ -738,7 +754,8 @@ class SettingsPage(QWidget):
         cv.addWidget(self.use_rpw)
         cv.addWidget(label(_('Spiele außerhalb von Steam übertragen als'), "Small"))
         self.nonsteam = QComboBox()
-        self.nonsteam.addItem(_('Spielfenster (empfohlen)'), "window")
+        self.nonsteam.addItem(_('Spielfenster über eine temporäre Verknüpfung'), "window")
+        self.nonsteam.addItem(_('Über ein Donor-Spiel (Einrichtung nötig)'), "donor")
         self.nonsteam.addItem(_('Ganzer Desktop (wie Remote Play Whatever, braucht -pipewire unter Wayland)'), "desktop")
         self.nonsteam.setCurrentIndex(max(0, self.nonsteam.findData(cfg.nonsteam_capture)))
         self.nonsteam.currentIndexChanged.connect(self._save)
