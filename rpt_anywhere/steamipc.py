@@ -591,6 +591,7 @@ class Session:
         self.game_gone = 0
         self.desktop = False
         self.next_guest = 1
+        self.nonsteam_mode = "window"           # "window": capture the game; "desktop": like RPW
 
     # -------------------------------------------------------------- invites
     def invite(self, steamid: int) -> str:
@@ -599,16 +600,22 @@ class Session:
         if not gid:
             return "no-game"
         steam_app = (gid >> 56) & 0xFF == 0
-        app = gid & 0xFFFFFF if steam_app else 0
+        if steam_app:
+            app = gid & 0xFFFFFF
+        elif self.nonsteam_mode == "window":
+            app = (gid >> 32) & 0xFFFFFFFF      # the shortcut's own AppID: Steam captures its window
+        else:
+            app = 0                             # RPW's way: stream the desktop
         if self.session_game and self.session_game != gid:
             self.end()
         self.session_game = gid
         self.game_gone = 0
         if not steam_app:
-            if not self.s.desktop_streaming():
-                self.s.set_desktop_streaming(True)
-            self.desktop = True
-            log(f"non-Steam game: desktop streaming={self.s.desktop_streaming()}")
+            want = self.nonsteam_mode == "desktop"
+            if self.s.desktop_streaming() != want:
+                self.s.set_desktop_streaming(want)
+            self.desktop = want
+            log(f"non-Steam game ({self.nonsteam_mode}): app={app} desktop streaming={self.s.desktop_streaming()}")
         if self.group_state in ("ready", "failed"):
             live = self.live_group()
             if live and app == self.group_app:
@@ -963,6 +970,9 @@ def handle(cmd: str, args: list[str], ipc: SteamIPC, sess: Session):
         err = sess.play(spec)
         if err:
             emit(event="error", command="play", error="play-failed", message=err)
+    elif cmd == "nonsteam" and args and args[0] in ("window", "desktop"):
+        sess.nonsteam_mode = args[0]
+        log(f"non-Steam games: {args[0]} capture")
     elif cmd == "rmshortcut" and args:
         ipc.remove_shortcut(int(args[0]))
         emit(event="notice", message=f"Removed shortcut {args[0]}.")

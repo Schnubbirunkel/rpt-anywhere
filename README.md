@@ -36,7 +36,7 @@ Steam only offers Remote Play Together for games it started itself and that supp
 1. A small helper process loads Steam's own `steamclient.so`, connects to the running client (`CreateSteamPipe`, `ConnectToGlobalUser`) and asks for the internal interface `IClientEngine` → **`IClientRemoteClientManager`**.
 2. Its methods are found **by name**: every method loads its own name as a string, so the helper reads the vtable and matches the names – Steam updates that move methods around don't break it.
 3. It calls `BCreateRemotePlayGroup`, `BCreateRemotePlayInviteAndSession` (invites and guest links), `SetPerUser{Keyboard,Mouse,Controller}InputEnabled` and `DisbandRemotePlayTogetherGroup` / `StopStreamingSession` – for the game that is running, under its **own AppID**.
-4. **Games outside Steam** use `IClientShortcuts::AddTemporaryShortcut`: Steam starts `rpt-anywhere --play …` as a temporary non-Steam game, which replaces itself with your game (same process, Steam's overlay stays). The shortcut is removed when the game ends.
+4. **Games outside Steam** use `IClientShortcuts::AddTemporaryShortcut`: Steam starts `rpt-anywhere --play …` as a temporary non-Steam game, which replaces itself with your game (same process, Steam's overlay stays). The group and invites use the shortcut's own AppID, so Steam streams the game window, not the desktop (switchable in the settings). The shortcut is removed when the game ends.
 
 ```
  Steam game:    RPT Anywhere ──steam://rungameid/<AppID>──▶ Steam ──▶ game (own AppID)

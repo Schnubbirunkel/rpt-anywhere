@@ -145,6 +145,7 @@ class MainWindow(QMainWindow):
         if not self.cfg.use_rpw and not self.cfg.donor_appid:
             QTimer.singleShot(300, lambda: self.go(1))
         self.settings.update_found.connect(self._update_found)
+        self.settings.nonsteam_changed.connect(lambda m: self.rpw.send(f"nonsteam {m}"))
         if self.cfg.check_updates:
             QTimer.singleShot(4000, lambda: self.settings.check_updates(silent=True))
 
@@ -473,6 +474,7 @@ class MainWindow(QMainWindow):
         return bool(self.rpw_wanted() and g.runner == "steam" and g.steam_appid and not g.exe)
 
     def _rpw_ready(self, m: dict):
+        self.rpw.send(f"nonsteam {self.cfg.nonsteam_capture}")
         self.user_label.setText(_('Angemeldet als {v0}').format(v0=m.get("name", "")))
         # the permanent shortcut of version 0.5.0 isn't needed any more
         sc = self.steam.own_shortcut() if self.steam.ok else None

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.1] – 2026-11-28
+
+### Changed
+- **Games outside Steam are streamed from their own window**, like Steam games: the Remote Play Together group and invites use the temporary shortcut's own AppID, and Steam's desktop streaming stays off. Before, the app switched on desktop streaming like Remote Play Whatever – under Wayland that only works through PipeWire and delivered about one frame every ten seconds without sound.
+- Settings → Library: *Stream games outside Steam as* – game window (default) or whole desktop (old behaviour).
+
 ## [0.7.0] – 2026-11-28
 
 ### Removed

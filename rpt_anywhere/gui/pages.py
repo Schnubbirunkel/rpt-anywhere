@@ -671,6 +671,7 @@ class SettingsPage(QWidget):
     reset = Signal()
     restart = Signal()
     update_found = Signal(dict)
+    nonsteam_changed = Signal(str)
 
     def __init__(self, cfg: cfgmod.Config, steam: Steam, parent=None):
         super().__init__(parent)
@@ -730,6 +731,13 @@ class SettingsPage(QWidget):
         self.use_rpw.setChecked(cfg.use_rpw)
         self.use_rpw.toggled.connect(self._save)
         cv.addWidget(self.use_rpw)
+        cv.addWidget(label(_('Spiele außerhalb von Steam übertragen als'), "Small"))
+        self.nonsteam = QComboBox()
+        self.nonsteam.addItem(_('Spielfenster (empfohlen)'), "window")
+        self.nonsteam.addItem(_('Ganzer Desktop (wie Remote Play Whatever, braucht -pipewire unter Wayland)'), "desktop")
+        self.nonsteam.setCurrentIndex(max(0, self.nonsteam.findData(cfg.nonsteam_capture)))
+        self.nonsteam.currentIndexChanged.connect(self._save)
+        cv.addWidget(self.nonsteam)
         self.auto_overlay = QCheckBox(_('Nach Spielstart automatisch das Remote-Play-Together-Fenster im Overlay öffnen'))
         self.auto_overlay.setChecked(cfg.auto_open_rpt_overlay)
         self.auto_overlay.toggled.connect(self._save)
@@ -888,6 +896,10 @@ class SettingsPage(QWidget):
         self.cfg.show_steam_games = self.show_steam.isChecked()
         self.cfg.use_rpw = self.use_rpw.isChecked()
         self.cfg.check_updates = self.upd_auto.isChecked()
+        old_ns = self.cfg.nonsteam_capture
+        self.cfg.nonsteam_capture = self.nonsteam.currentData() or "window"
+        if old_ns != self.cfg.nonsteam_capture:
+            self.nonsteam_changed.emit(self.cfg.nonsteam_capture)
         self.cfg.auto_open_rpt_overlay = self.auto_overlay.isChecked()
         self.cfg.default_proton = self.proton.currentData() or ""
         self.cfg.steam_root = self.root.text().strip()
