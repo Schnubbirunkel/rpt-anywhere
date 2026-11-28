@@ -20,15 +20,6 @@ DONOR="$CACHE/donor"
 # --------------------------------------------------------------------------- #
 #  Started by Steam through a temporary non-Steam shortcut (Steam IPC mode)
 # --------------------------------------------------------------------------- #
-if [ "${1:-}" = "--share-placeholder" ]; then
-    # "Share my screen": Steam runs this as the game; it only waits.
-    STOP="$CACHE/share.stop"
-    rm -f "$STOP"
-    end=$(( $(date +%s) + 43200 ))
-    while [ ! -e "$STOP" ] && [ "$(date +%s)" -lt "$end" ]; do sleep 0.5; done
-    rm -f "$STOP"
-    exit 0
-fi
 if [ "${1:-}" = "--probe" ]; then
     # Steam IPC diagnostics as JSON
     unset LD_PRELOAD

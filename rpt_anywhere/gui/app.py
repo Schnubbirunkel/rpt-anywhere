@@ -646,11 +646,6 @@ class MainWindow(QMainWindow):
             return os.path.exists(f"/proc/{pid}")
         return time.time() - self.ext_game["started"] < 60      # Steam is still starting it
 
-    def stop_share(self):
-        self.rpw.unshare()
-        self.rpw.end_session()
-        self.toast(_('Bildschirmfreigabe beendet.'), "info")
-
     def launch(self, g: Game):
         if self.via_steam(g):
             self._launch_via_steam(g)
@@ -773,51 +768,6 @@ class MainWindow(QMainWindow):
     def _missing_target(self):
         self.go(1)
         self.toast(_('Wähle zuerst ein Donor-Spiel.'), "warn")
-
-    def _desktop_capture_ok(self) -> bool:
-        """Under Wayland Steam can only capture the whole screen through PipeWire, which it
-        only uses when started with -pipewire. Without it the guest gets no picture."""
-        wayland = os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
-        pw = self.steam.pipewire_capture() if self.steam.ok else None
-        log.info(_('Bildschirm teilen: Wayland=%s, Steam mit -pipewire=%s'), wayland, pw)
-        if not wayland or pw is not False:
-            return True
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Warning)
-        box.setWindowTitle(_('Bildschirm teilen'))
-        box.setText(_('Steam kann unter Wayland den ganzen Bildschirm nur über PipeWire aufnehmen – dein Steam läuft aber ohne <b>-pipewire</b>. Dein Gast bekommt dann kein Bild (»Aufnahme fehlgeschlagen«).'))
-        box.setInformativeText(_('So geht es: Steam beenden und mit <code>steam -pipewire</code> starten (oder <code>-pipewire</code> im Startmenü-Eintrag von Steam ergänzen). Beim ersten Teilen fragt dein Desktop, welcher Bildschirm geteilt werden soll – dort deinen Monitor wählen. Der Ton wird automatisch mit übertragen.<br><br>Steam-Spiele aus der Bibliothek brauchen das nicht – dort nimmt Steam das Spielfenster selbst auf.'))
-        box.setTextFormat(Qt.RichText)
-        later = box.addButton(_('Abbrechen'), QMessageBox.RejectRole)
-        box.addButton(_('Trotzdem teilen'), QMessageBox.AcceptRole)
-        box.exec()
-        return box.clickedButton() not in (None, later)
-
-    def share_screen(self):
-        """Like RPW's "Share my screen": Steam runs a temporary placeholder shortcut, so
-        Remote Play Together shares the whole screen."""
-        if self.rpw_wanted():
-            from .pages import launcher_path
-            if not self.rpw.is_ready or not self.rpw.info.get("temporary"):
-                self.toast(_('Bildschirm teilen braucht die Verbindung zu Steam (siehe Einrichtung).'), "warn")
-                return
-            if self.rpw.sharing:
-                self.toast(_('Bildschirm wird geteilt – starte dein Spiel ganz normal.'), "info")
-                return
-            if not self._desktop_capture_ok():
-                return
-            self.rpw.play(_('Bildschirm teilen (RPT Anywhere)'), launcher_path(), str(Path.home()),
-                          "--share-placeholder", kind="share")
-            log.info(_('Bildschirmfreigabe über eine temporäre Steam-Verknüpfung gestartet'))
-            self.toast(_('Steam startet die Bildschirmfreigabe …'), "info")
-            return
-        if self.steam_game:
-            self.stop_game()
-            self.steam_game = None
-        if self.donor_mode:
-            self.toast(_('Bildschirm wird geteilt – starte dein Spiel ganz normal.'), "info")
-            return
-        self.start_donor(handover_msg=_('Steam startet die Bildschirmfreigabe …'))
 
     def start_donor(self, handover_msg: str = ""):
         target = self.donor_target()
@@ -1141,11 +1091,6 @@ class MainWindow(QMainWindow):
                                        else _('RPT Anywhere verbindet sich direkt mit dem laufenden Steam-Client. Steam muss laufen und angemeldet sein.')),
                                       S.WARN if not err else S.ERR, bool(err), _('Zur Einrichtung'))
                 button(lambda: self.go(1))
-            elif self.rpw.sharing:
-                self.panel.set_status(_('Host aktiv'), _('Dein ganzer Bildschirm wird geteilt. Starte dein Spiel ganz normal.') + " " + who,
-                                      S.OK, True, _('Freigabe beenden'))
-                button(self.stop_share)
-                self.panel.set_invites_enabled(True)
             elif g:
                 text = (_('Steam streamt »{name}« unter seiner eigenen AppID.') if g.get("steam")
                         else _('Steam streamt »{name}« als Nicht-Steam-Spiel.')).format(name=g.get("name", "?"))
@@ -1155,9 +1100,8 @@ class MainWindow(QMainWindow):
                 if not self.steam_game and not self.ext_game and g.get("name"):
                     self.panel.set_now(g.get("name"), _('Von Steam gestartet – Gäste sehen dieses Spiel.'))
             else:
-                self.panel.set_status(_('Bereit'), _('Klick auf ein Spiel – Steam startet es, danach kannst du einladen. Für Spiele aus anderen Launchern: Bildschirm teilen.'),
-                                      S.OK, True, _('🖥  Bildschirm teilen'))
-                button(self.share_screen)
+                self.panel.set_status(_('Bereit'), _('Klick auf ein Spiel – Steam startet es, danach kannst du einladen.'),
+                                      S.OK, False)
                 self.panel.set_invites_enabled(True, _('Einladen geht, sobald ein Spiel läuft.'))
             return
         self.donor_title.setText(_('DONOR-SPIEL'))
@@ -1215,9 +1159,6 @@ class MainWindow(QMainWindow):
                     self.stop_session()
         elif self.donor_mode:
             self.stop_session()
-        if self.rpw.sharing:
-            self.rpw.unshare()
-            self.rpw.end_session()
         self.rpw.stop()                # without "end": Steam keeps a running session
         super().closeEvent(e)
 

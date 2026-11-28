@@ -139,9 +139,6 @@ class RPW(QObject):
         spec = {"name": name, "exe": exe, "dir": start_dir, "args": args, "kind": kind}
         self.send("play " + base64.b64encode(json.dumps(spec).encode()).decode())
 
-    def unshare(self):
-        self.send("unshare")
-
     def remove_shortcut(self, appid: int):
         self.send(f"rmshortcut {int(appid)}")
 
@@ -157,10 +154,6 @@ class RPW(QObject):
             return int(g["id"]) & 0xFFFFFF if g and g.get("steam") else 0
         except (KeyError, ValueError):
             return 0
-
-    @property
-    def sharing(self) -> bool:
-        return bool(self.state.get("screen"))
 
     # ------------------------------------------------------------ io
     def _read(self):

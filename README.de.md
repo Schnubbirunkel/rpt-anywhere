@@ -22,7 +22,6 @@ Steam-Spiele ohne Remote-Play-Together-Unterstützung – auch mit Kopierschutz,
 
 - **Jedes Steam-Spiel** – Steam startet das Spiel selbst (Kopierschutz, Mods und Startoptionen funktionieren); RPT Anywhere eröffnet über Steams eigene interne Funktionen die Remote-Play-Together-Session dafür, auch wenn das Spiel es offiziell nicht unterstützt
 - **Spiele außerhalb von Steam** – Windows-Spiele über Proton (auch GE-Proton), Wine, native Linux-Programme, AppImages, Emulatoren oder beliebige Shell-Befehle; Steam startet sie als **temporäre** Nicht-Steam-Verknüpfung, die danach wieder verschwindet – ohne Donor-Spiel, ohne Eintrag in Steam
-- **Bildschirm teilen** – für Spiele, die Steam nicht starten kann (andere Launcher): Steam teilt deinen ganzen Bildschirm
 - **Einladen mit einem Klick** – Freundesliste mit Online-Status, Gast-Links für Leute ohne Steam-Account (landen automatisch in der Zwischenablage), verbundene Mitspieler mit Schaltern für Tastatur/Maus/Controller pro Gast und Entfernen-Knopf
 - **Nichts herunterzuladen** – die Verbindung zu Steam (Steam IPC) ist eingebaut; kein Zusatzprogramm, keine feste Verknüpfung
 - **Eingebauter Updater** – findet neue Releases auf GitHub, prüft die Prüfsumme und installiert sie mit einem Klick
@@ -37,12 +36,11 @@ Steam bietet Remote Play Together nur für Spiele an, die es selbst gestartet ha
 1. Ein kleiner Hilfsprozess lädt Steams eigene `steamclient.so`, verbindet sich mit dem laufenden Client (`CreateSteamPipe`, `ConnectToGlobalUser`) und holt sich die interne Schnittstelle `IClientEngine` → **`IClientRemoteClientManager`**.
 2. Deren Methoden findet er **über ihre Namen**: Jede Methode lädt ihren eigenen Namen als Text, also liest der Helfer die vtable und vergleicht die Namen – Steam-Updates, die Methoden verschieben, machen nichts kaputt.
 3. Er ruft `BCreateRemotePlayGroup`, `BCreateRemotePlayInviteAndSession` (Einladungen und Gast-Links), `SetPerUser{Keyboard,Mouse,Controller}InputEnabled` und `DisbandRemotePlayTogetherGroup` / `StopStreamingSession` auf – für das laufende Spiel, unter seiner **eigenen AppID**.
-4. **Spiele außerhalb von Steam** und **Bildschirm teilen** nutzen `IClientShortcuts::AddTemporaryShortcut`: Steam startet `rpt-anywhere --play …` als temporäres Nicht-Steam-Spiel, das sich durch dein Spiel ersetzt (gleicher Prozess, Steams Overlay bleibt). Ohne Spiel läuft ein Platzhalter, und Steam teilt den ganzen Bildschirm. Nach Spielende wird die Verknüpfung wieder entfernt.
+4. **Spiele außerhalb von Steam** nutzen `IClientShortcuts::AddTemporaryShortcut`: Steam startet `rpt-anywhere --play …` als temporäres Nicht-Steam-Spiel, das sich durch dein Spiel ersetzt (gleicher Prozess, Steams Overlay bleibt). Nach Spielende wird die Verknüpfung wieder entfernt.
 
 ```
  Steam-Spiel:       RPT Anywhere ──steam://rungameid/<AppID>──▶ Steam ──▶ Spiel (eigene AppID)
  Anderes Spiel:     RPT Anywhere ──AddTemporaryShortcut──▶ Steam ──▶ rpt-anywhere --play ──exec──▶ dein Spiel
- Bildschirm teilen: RPT Anywhere ──AddTemporaryShortcut──▶ Steam ──▶ Platzhalter → ganzer Bildschirm
                     RPT Anywhere ──steamclient.so (IPC)──▶ IClientRemoteClientManager: Gruppe, Einladungen, Gast-Links, Eingaben
 ```
 
@@ -74,7 +72,6 @@ Hast du Version 0.5.0 benutzt, wird deren feste Verknüpfung „RPT Anywhere“ 
 
 - **Klick auf ein Steam-Spiel:** Steam startet es; sobald es läuft, kannst du einladen. Die Session gehört zu diesem Spiel, Steam zeigt es deinen Freunden also wie gewohnt an.
 - **Klick auf ein anderes Spiel:** Steam startet es als temporäres Nicht-Steam-Spiel; sobald es läuft, kannst du einladen. Nach Spielende verschwindet die Verknüpfung wieder.
-- **Bildschirm teilen** (rechter Bereich, wenn nichts läuft): für Spiele aus anderen Launchern – starte das Spiel wie gewohnt, Gäste sehen deinen Bildschirm.
 - **Einladen** im rechten Bereich: Freunde direkt einladen oder einen **Gast-Link erstellen**. Verbundene Mitspieler stehen unter *Mitspieler*; du kannst pro Gast Tastatur, Maus und Controller freigeben oder einen Gast entfernen.
 - **Spiele hinzufügen:** **＋ Spiel hinzufügen**, Datei ins Fenster ziehen oder **Steam-Verknüpfungen importieren**. Startarten: *Linux nativ*, *Proton* (eigener Prefix pro Spiel, Steam Linux Runtime wie bei Steam selbst), *Wine*, *Befehl / Skript*. Installierte Steam-Spiele erscheinen automatisch.
 - **Rechtsklick auf ein Spiel:** bearbeiten, Favorit, Ordner öffnen, Log anzeigen, ausblenden.
@@ -99,7 +96,6 @@ Die Ausgabe der Kommandozeile folgt der in der App eingestellten Sprache; mit `R
 
 - **„Steam IPC findet Steams Remote-Play-Funktionen nicht“ / Einladungen scheitern nach einem Steam-Update:** Steam hat Funktionen umbenannt oder entfernt. Nach einem Update von RPT Anywhere schauen (Einstellungen → *Updates*). Ziel ist der **stabile** Steam-Client; mit dem Steam-Beta kann es zuerst kaputtgehen. `rpt-anywhere --diagnose` zeigt, welchen Zweig du nutzt.
 - **Einrichtung zeigt „Steam läuft nicht“ / „nicht angemeldet“:** Steam starten und anmelden, dann **Neu verbinden**. Bei einem eigenen Speicherort `RPTA_STEAMCLIENT=/pfad/zu/steamclient.so` setzen.
-- **Bildschirm teilen: Gast bekommt kein Bild / „Aufnahme fehlgeschlagen“ (Wayland):** Steam nimmt unter Wayland den ganzen Bildschirm nur über PipeWire auf. Steam beenden, mit `steam -pipewire` starten (oder `-pipewire` im Menüeintrag ergänzen) und den Monitor wählen, wenn der Desktop fragt. Der Ton kommt mit. Steam-Spiele aus der Bibliothek brauchen das nicht.
 - **Gast sieht „Bitte warten“ oder „Host ist beschäftigt“:** Steam zeigt Gästen das Spiel nur, solange es bei dir im Vordergrund ist, und pausiert ihre Eingaben, während das Steam-Overlay offen ist. Spiel anklicken bzw. Overlay mit Shift+Tab schließen.
 - **Nach dem Klick auf ein Nicht-Steam-Spiel passiert nichts:** Im *IPC-Log* auf der Einrichtungsseite steht, ob die temporäre Verknüpfung angelegt wurde; der Reiter *Logs* zeigt die Ausgabe des Spiels.
 - **Steam zeigt ein Spiel weiter als laufend an:** Ein Prozess der letzten Session lebt noch. Notaus (Einstellungen oder Reiter Logs) oder `rpt-anywhere --reset`.
@@ -111,6 +107,7 @@ Die Ausgabe der Kommandozeile folgt der in der App eingestellten Sprache; mit `R
 - Das Spiel braucht **lokalen Mehrspielermodus** – Gäste kommen als (virtuelle) Controller bzw. Maus/Tastatur an, genau wie bei normalem Remote Play Together.
 - **Steam IPC nutzt Steams interne, undokumentierte Funktionen.** Die Suche über Namen übersteht die meisten Steam-Updates, eine größere Änderung kann es aber kaputt machen, bis RPT Anywhere aktualisiert ist.
 - **Flatpak-Steam** läuft in einer Sandbox; die Verbindung klappt am zuverlässigsten mit dem nativen Steam-Paket deiner Distribution.
+- **Kein Bildschirm teilen:** Den ganzen Desktop zu teilen (wie bei Remote Play Whatever) wurde entfernt – unter Linux/Wayland nimmt Steam ihn nur über PipeWire auf, und das ergab etwa ein Bild alle paar Sekunden und keinen Ton.
 - **Anti-Cheat und DRM-Launcher** (EA App, Ubisoft Connect) können Eingaben der Gäste oder den Start außerhalb ihres Launchers weiterhin verweigern.
 
 ## Weitere Sprache hinzufügen

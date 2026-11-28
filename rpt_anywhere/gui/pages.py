@@ -393,7 +393,7 @@ class SetupPage(QWidget):
         v.setSpacing(16)
         v.addWidget(label(_('Einrichtung'), "H1"))
         v.addWidget(label(
-            _('RPT Anywhere spricht <b>direkt mit dem laufenden Steam-Client</b> (Steam IPC): Es lädt Steams eigene <code>steamclient.so</code> und ruft dieselben internen Funktionen auf, die Steam für Remote Play Together benutzt – für jedes Spiel. <b>Steam-Spiele</b> startet Steam ganz normal. <b>Spiele außerhalb von Steam</b> und die <b>Bildschirmfreigabe</b> startet Steam über eine <b>temporäre</b> Nicht-Steam-Verknüpfung, die nach dem Spielen wieder verschwindet. Nichts muss heruntergeladen oder in Steam angelegt werden.'), "Muted", wrap=True))
+            _('RPT Anywhere spricht <b>direkt mit dem laufenden Steam-Client</b> (Steam IPC): Es lädt Steams eigene <code>steamclient.so</code> und ruft dieselben internen Funktionen auf, die Steam für Remote Play Together benutzt – für jedes Spiel. <b>Steam-Spiele</b> startet Steam ganz normal. <b>Spiele außerhalb von Steam</b> startet Steam über eine <b>temporäre</b> Nicht-Steam-Verknüpfung, die nach dem Spielen wieder verschwindet. Nichts muss heruntergeladen oder in Steam angelegt werden.'), "Muted", wrap=True))
 
         # ---- Steam IPC
         ca, va = card()
@@ -599,7 +599,7 @@ class SetupPage(QWidget):
         elif rpw and rpw.is_ready:
             i = rpw.info
             tmp = (_('ja') if i.get("temporary") else
-                   _("<span style='color:{WARN}'>nein – Spiele außerhalb von Steam und Bildschirm teilen gehen nicht</span>").format(WARN=S.WARN))
+                   _("<span style='color:{WARN}'>nein – Spiele außerhalb von Steam gehen nicht</span>").format(WARN=S.WARN))
             self.ipc_state.setText(
                 _("<span style='color:{OK}'>✓ Verbunden</span> als <b>{me}</b>").format(OK=S.OK, me=html.escape(rpw.me))
                 + "<br>" + _('steamclient.so: {path}').format(path=html.escape(_short(i.get("lib", "")) or "?"))

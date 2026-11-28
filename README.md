@@ -22,7 +22,6 @@ Steam games without Remote Play Together support – even with DRM, mods or thei
 
 - **Every Steam game** – Steam starts the game itself (DRM, mods, launch options all work); RPT Anywhere opens the Remote Play Together session for it through Steam's own internal functions, even if the game doesn't support it
 - **Games outside Steam** – Windows games via Proton (incl. GE-Proton), Wine, native Linux programs, AppImages, emulators or any shell command, started by Steam as a **temporary** non-Steam shortcut that disappears again afterwards – no donor game, nothing to add to Steam
-- **Share my screen** – for games Steam can't start (other launchers): Steam shares your whole screen
 - **One-click invites** – friends list with online status, guest links for people without a Steam account (copied to the clipboard automatically), connected players with per-guest keyboard/mouse/controller switches and a remove button
 - **Nothing to download** – the Steam connection (Steam IPC) is built in; no extra tool, no permanent shortcut
 - **Built-in updater** – finds new releases on GitHub, checks the checksum and installs them with one click
@@ -37,12 +36,11 @@ Steam only offers Remote Play Together for games it started itself and that supp
 1. A small helper process loads Steam's own `steamclient.so`, connects to the running client (`CreateSteamPipe`, `ConnectToGlobalUser`) and asks for the internal interface `IClientEngine` → **`IClientRemoteClientManager`**.
 2. Its methods are found **by name**: every method loads its own name as a string, so the helper reads the vtable and matches the names – Steam updates that move methods around don't break it.
 3. It calls `BCreateRemotePlayGroup`, `BCreateRemotePlayInviteAndSession` (invites and guest links), `SetPerUser{Keyboard,Mouse,Controller}InputEnabled` and `DisbandRemotePlayTogetherGroup` / `StopStreamingSession` – for the game that is running, under its **own AppID**.
-4. **Games outside Steam** and **screen sharing** use `IClientShortcuts::AddTemporaryShortcut`: Steam starts `rpt-anywhere --play …` as a temporary non-Steam game, which replaces itself with your game (same process, Steam's overlay stays). Without a game, a placeholder runs and Steam shares the whole screen. The shortcut is removed when the game ends.
+4. **Games outside Steam** use `IClientShortcuts::AddTemporaryShortcut`: Steam starts `rpt-anywhere --play …` as a temporary non-Steam game, which replaces itself with your game (same process, Steam's overlay stays). The shortcut is removed when the game ends.
 
 ```
  Steam game:    RPT Anywhere ──steam://rungameid/<AppID>──▶ Steam ──▶ game (own AppID)
  Other game:    RPT Anywhere ──AddTemporaryShortcut──▶ Steam ──▶ rpt-anywhere --play ──exec──▶ your game
- Share screen:  RPT Anywhere ──AddTemporaryShortcut──▶ Steam ──▶ placeholder → whole screen
                 RPT Anywhere ──steamclient.so (IPC)──▶ IClientRemoteClientManager: group, invites, guest links, input
 ```
 
@@ -74,7 +72,6 @@ If you used version 0.5.0, its permanent "RPT Anywhere" shortcut is removed from
 
 - **Click a Steam game:** Steam starts it; as soon as it runs you can invite. The session belongs to that game, so Steam shows it in your friends' list as usual.
 - **Click another game:** Steam starts it as a temporary non-Steam game; invite as soon as it runs. The shortcut disappears when the game ends.
-- **Share my screen** (right panel, when nothing runs): for games from other launchers – start the game however you like, guests see your screen.
 - **Invite** in the right panel: invite friends directly or **create a guest link**. Connected players are listed under *Players*; you can switch keyboard, mouse and controller per guest or remove a guest.
 - **Add games:** **＋ Add game**, drag & drop a file onto the window, or **Import Steam shortcuts**. Runners: *Native Linux*, *Proton* (own prefix per game, Steam Linux Runtime like Steam itself), *Wine*, *Command / script*. Installed Steam games appear automatically.
 - **Right-click a game:** edit, favorite, open folder, show log, hide.
@@ -112,7 +109,6 @@ German interface:
 
 - **"Steam IPC can't find Steam's Remote Play functions" / invites fail after a Steam update:** Steam renamed or removed functions. Check for an RPT Anywhere update (Settings → *Updates*). The **stable** Steam client is the target; with the Steam beta things may break first. `rpt-anywhere --diagnose` shows which branch you are on.
 - **Setup shows "Steam isn't running" / "not signed in":** start Steam and sign in, then click **Reconnect**. With a custom location set `RPTA_STEAMCLIENT=/path/to/steamclient.so`.
-- **Share my screen: the guest gets no picture / "capture failed" (Wayland):** Steam captures the whole screen under Wayland only through PipeWire. Quit Steam, start it with `steam -pipewire` (or add `-pipewire` to its menu entry) and pick your monitor when the desktop asks. Sound is included. Steam games from the library don't need this.
 - **Guest sees "Please wait" or "Host is busy":** Steam only shows guests the game while it is in front on your PC, and pauses guest input while Steam's overlay is open. Click the game / close the overlay with Shift+Tab.
 - **Nothing happens after clicking a non-Steam game:** the *IPC log* on the Setup page shows whether the temporary shortcut was created; the *Logs* tab shows the game's own output.
 - **Steam keeps showing a game as running:** a process of the last session is still alive. Use the emergency stop (Settings or Logs tab) or `rpt-anywhere --reset`.
@@ -124,6 +120,7 @@ German interface:
 - The game needs **local multiplayer** – guests appear as (virtual) controllers or keyboard/mouse, just like with regular Remote Play Together.
 - **Steam IPC uses Steam's internal, undocumented functions.** Finding them by name survives most Steam updates, but a bigger change can break it until RPT Anywhere is updated.
 - **Flatpak Steam** runs in a sandbox; the connection works best with the native Steam package of your distribution.
+- **No screen sharing:** sharing the whole desktop (as Remote Play Whatever offers) was removed – on Linux/Wayland Steam only captures it through PipeWire, and that gave about one frame every few seconds and no sound.
 - **Anti-cheat and DRM launchers** (EA app, Ubisoft Connect) may still refuse to run guests' input or the game outside their launcher.
 
 ## Adding a language

@@ -12,13 +12,13 @@ map at runtime.
 
 With that it creates Remote Play Together groups, invites and guest links for
 **whatever game Steam is running, under that game's own AppID**, toggles guests'
-keyboard/mouse/controller and ends sessions. Games outside Steam and screen
-sharing run as *temporary* non-Steam shortcuts (Steam forgets them on restart).
+keyboard/mouse/controller and ends sessions. Games outside Steam run as
+*temporary* non-Steam shortcuts (Steam forgets them on restart).
 
 It runs as its own process (``python3 -m rpt_anywhere.steamipc --serve``) – a
 wrong call into Steam's internals can only take this helper down, not the app –
 and speaks RPW's ``--serve`` protocol (JSON lines on stdout, plain-word commands
-on stdin) plus ``play``, ``share``, ``unshare`` and ``rmshortcut``.
+on stdin) plus ``play`` and ``rmshortcut``.
 
 Standard library only.
 """
@@ -576,7 +576,6 @@ class Session:
         self.s = ipc
         self.reset()
         self.temp: dict | None = self._load_temp()   # {"app", "gameid", "kind", "seen", "since", "name"}
-        self.share_proc_marker = os.path.expanduser("~/.cache/rpt-anywhere/share.stop")
 
     def reset(self):
         self.group = 0
@@ -796,6 +795,10 @@ class Session:
             with open(self.TEMP_FILE) as fh:
                 t = json.load(fh)
             t["since"] = time.time()
+            if t.get("kind") == "share":       # screen sharing of 0.6.0–0.6.3: stop its placeholder
+                marker = os.path.expanduser("~/.cache/rpt-anywhere/share.stop")
+                os.makedirs(os.path.dirname(marker), exist_ok=True)
+                open(marker, "w").close()
             return t if t.get("app") and t.get("gameid") else None
         except (OSError, ValueError, TypeError):
             return None
@@ -844,11 +847,6 @@ class Session:
             if not t["seen"]:
                 t["seen"] = True
                 self._save_temp()
-                if t["kind"] == "share":
-                    if not self.s.desktop_streaming():
-                        self.s.set_desktop_streaming(True)  # share the whole screen, not the placeholder
-                    self.desktop = True
-                    log(f"screen share running in Steam, desktop streaming={self.s.desktop_streaming()}")
         elif t["seen"] or time.time() - t["since"] > 45:
             if not t["seen"]:
                 emit(event="notice", message=f"Steam didn't start {t['name'] or 'the program'}.")
@@ -867,7 +865,6 @@ class Session:
             game = {"id": str(running), "name": name or "?", "steam": steam_app}
         links = [i for i in self.invited if (i["steamid"] & 0xFFFFFFFF) == 0 and i["link"]]
         return {"event": "status", "game": game,
-                "screen": bool(self.temp and self.temp["kind"] == "share" and running == self.temp["gameid"]),
                 "session": bool(self.guests or self.invited),
                 "link": links[-1]["link"] if links else "",
                 "guests": [{k: g[k] for k in ("key", "steamid", "name", "keyboard", "mouse", "controller",
@@ -966,10 +963,6 @@ def handle(cmd: str, args: list[str], ipc: SteamIPC, sess: Session):
         err = sess.play(spec)
         if err:
             emit(event="error", command="play", error="play-failed", message=err)
-    elif cmd == "unshare":
-        if sess.temp and sess.temp["kind"] == "share":
-            os.makedirs(os.path.dirname(sess.share_proc_marker), exist_ok=True)
-            open(sess.share_proc_marker, "w").close()
     elif cmd == "rmshortcut" and args:
         ipc.remove_shortcut(int(args[0]))
         emit(event="notice", message=f"Removed shortcut {args[0]}.")
@@ -977,29 +970,10 @@ def handle(cmd: str, args: list[str], ipc: SteamIPC, sess: Session):
         emit(event="error", command=cmd, error="unknown", message=f"unknown command: {cmd}")
 
 
-def share_placeholder() -> int:
-    """What Steam runs for "Share my screen": waits until told to stop (no window)."""
-    marker = os.path.expanduser("~/.cache/rpt-anywhere/share.stop")
-    try:
-        os.remove(marker)
-    except OSError:
-        pass
-    end = time.time() + 12 * 3600
-    while time.time() < end and not os.path.exists(marker):
-        time.sleep(0.5)
-    try:
-        os.remove(marker)
-    except OSError:
-        pass
-    return 0
-
-
 def main(argv=None) -> int:
     import faulthandler
     faulthandler.enable(sys.stderr)        # a crash in Steam's code leaves a Python traceback in the log
     argv = sys.argv[1:] if argv is None else argv
-    if "--share-placeholder" in argv:
-        return share_placeholder()
     if "--serve" in argv:
         return serve()
     if "--probe" in argv:       # diagnostics: resolve and print the method map, change nothing
@@ -1010,7 +984,7 @@ def main(argv=None) -> int:
                           "running_game": str(ipc.running_game()) if ok else "0"}, indent=1))
         ipc.shutdown()
         return 0 if ok else 1
-    print("usage: python3 -m rpt_anywhere.steamipc --serve | --probe | --share-placeholder")
+    print("usage: python3 -m rpt_anywhere.steamipc --serve | --probe")
     return 2
 
 

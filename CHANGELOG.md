@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.0] – 2026-11-28
+
+### Removed
+- **Share my screen.** Under Wayland Steam can only capture the whole desktop through PipeWire (`-pipewire`), and in practice that delivered about one frame every ten seconds and no sound. Games started from the library are not affected – Steam captures their window directly. A screen share still running from an older version is stopped and its temporary shortcut removed.
+
 ## [0.6.3] – 2026-11-28
 
 ### Added
