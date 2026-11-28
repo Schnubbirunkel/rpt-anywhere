@@ -846,6 +846,9 @@ class MainWindow(QMainWindow):
                     break
             self.link.send("launch", argv=p.argv, env=p.extra, cwd=p.cwd, log=str(logfile),
                            game_id=g.id, name=g.name, summary=p.summary, **extra)
+            if extra and not st.get("steam_chain"):
+                log.warning(_('%s: Der Donor liefert keine Proton-Startkette (alte Startoption oder natives Spiel) – Gäste sehen bei Windows-Spielen dann nur „Bitte warten“.'), g.name)
+                self.toast(_('Windows-Spiel ohne Steams Proton-Kette: Nimm ein Proton-Spiel als Donor und trag die neue Startoption ein (Einrichtung).'), "warn")
             self.host_game = None
             log.info(_('Spiel an Donor-Agent übergeben: %s | %s | cwd=%s'), g.name,
                      " ".join(p.argv), p.cwd)

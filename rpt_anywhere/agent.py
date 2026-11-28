@@ -493,6 +493,7 @@ class Agent:
             "appid": self.appid, "container": self.in_container,
             "steam_ok": self.sw is not None, "steam_error": self.steam_error,
             "can_start_rpt": bool(self.sw and self.sw.can_start_rpt),
+            "steam_chain": bool(steam_proton_chain()), "steam_cmd": (DONOR_DIR / "steamcmd").exists(),
             "me": self.me, "friends": self.friends, "sessions": self.sessions,
             "guest_link": self.guest_link, "guest_link_ts": self.guest_link_ts,
             "running": running, "events": self.events,

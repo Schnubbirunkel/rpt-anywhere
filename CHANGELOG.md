@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.9] – 2026-11-28
+
+### Changed
+- **Recommended setup for games outside Steam: one Proton donor.** Tested: with Brawlhalla (Proton) as donor and the launch option `--donor -- %command%`, a Windows game (Pool of Radiance) and a native Linux game (G-Diffuser) both reach guests. The donor list now shows *Only show Proton games* (on by default), the Setup page warns when a native Linux game is chosen as donor, and starting a Windows game without Steam's Proton chain shows a hint.
+
 ## [0.9.8] – 2026-11-28
 
 ### Changed

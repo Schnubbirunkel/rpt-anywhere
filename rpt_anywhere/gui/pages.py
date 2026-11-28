@@ -462,9 +462,9 @@ class SetupPage(QWidget):
         self.only_rpt.setChecked(True)
         self.only_rpt.toggled.connect(self._fill_donors)
         v1.addWidget(self.only_rpt)
-        self.only_native = QCheckBox(_('Nur native Linux-Spiele zeigen'))
-        self.only_native.setToolTip(_('Für Linux-Spiele außerhalb von Steam ein natives Donor-Spiel nehmen, für Windows-Spiele ein Proton-Donor-Spiel (mit der neuen Startoption startet Steam sie dann über seine eigene Proton-Kette).'))
-        self.only_native.setChecked(False)
+        self.only_native = QCheckBox(_('Nur Proton-Spiele zeigen (empfohlen – damit laufen Windows- und Linux-Spiele)'))
+        self.only_native.setToolTip(_('Mit einem Spiel, das Steam über Proton startet, als Donor startet RPT Anywhere Windows-Spiele über Steams eigene Proton-Kette – nur so kommt ihr Bild bei Gästen an. Linux-Spiele laufen damit ebenfalls. Ein natives Linux-Spiel als Donor reicht nur für Linux-Spiele.'))
+        self.only_native.setChecked(True)
         self.only_native.toggled.connect(self._fill_donors)
         v1.addWidget(self.only_native)
         self.only_installed = QCheckBox(_('Nur installierte Spiele zeigen'))
@@ -569,12 +569,12 @@ class SetupPage(QWidget):
         pool = list(self.apps) + ([] if self.only_installed.isChecked() else list(self.more_apps))
         forced = self.steam.forced_tools() if self.steam.ok else {}
         native = {a.appid: self.steam.is_native(a, forced) for a in pool} if self.steam.ok else {}
-        apps = sorted(pool, key=lambda a: (not a.rpt, native.get(a.appid) is not True, not a.installed,
+        apps = sorted(pool, key=lambda a: (not a.rpt, native.get(a.appid) is not False, not a.installed,
                                            a.rpt is None, a.name.lower()))
         for a in apps:
             if self.only_rpt.isChecked() and not a.rpt:
                 continue
-            if self.only_native.isChecked() and native.get(a.appid) is False:
+            if self.only_native.isChecked() and native.get(a.appid) is not False:
                 continue
             if q and q not in a.name.lower():
                 continue
@@ -627,7 +627,11 @@ class SetupPage(QWidget):
             self.legacy_text.setText(_('Steam IPC ist in den Einstellungen ausgeschaltet. Dann laufen alle Spiele über ein installiertes Steam-Spiel mit Remote-Play-Together-Unterstützung als <b>Donor</b>: Steam startet statt des Spiels diese App, und alles, was du von hier startest, streamt Steam als dieses Spiel. Am Donor-Spiel selbst wird nichts verändert, nur seine Startoptionen.'))
         self.opts.setText(donor_launch_options())
         if cfg.donor_appid:
-            self.donor_sel.setText(_('Gewählt: <b>{donor_name}</b> (AppID {donor_appid})').format(donor_name=cfg.donor_name, donor_appid=cfg.donor_appid))
+            text = _('Gewählt: <b>{donor_name}</b> (AppID {donor_appid})').format(donor_name=cfg.donor_name, donor_appid=cfg.donor_appid)
+            app = next((a for a in list(self.apps) + list(self.more_apps) if a.appid == cfg.donor_appid), None)
+            if app is not None and self.steam.ok and self.steam.is_native(app) is True:
+                text += "<br><span style='color:{w}'>".format(w=S.WARN) + _('Natives Linux-Spiel: Windows-Spiele außerhalb von Steam kommen damit nicht bei Gästen an – nimm für sie ein Proton-Spiel.') + "</span>"
+            self.donor_sel.setText(text)
         else:
             self.donor_sel.setText(_('Noch kein Donor gewählt.'))
         running = self.steam.is_running() if self.steam.ok else False
