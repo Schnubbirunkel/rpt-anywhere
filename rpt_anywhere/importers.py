@@ -385,11 +385,19 @@ def import_lutris() -> ImportResult:
     return res
 
 
-# =========================================================================== desktop files
+# =========================================================================== desktop files & helpers
+def _expand(path: str) -> str:
+    s = (path or "").strip().strip('"').strip("'")
+    if s.startswith("file://"):
+        from urllib.parse import unquote
+        s = unquote(s[len("file://"):])
+    return os.path.expanduser(s) if s else ""
+
+
 def _desktop_dirs() -> list[Path]:
     dirs = [HOME / ".local/share/applications", HOME / ".local/share/flatpak/exports/share/applications"]
     try:
-        cfg = (HOME / ".config/user-dirs.dirs").read_text()
+        cfg = (HOME / ".config/user-dirs.dirs").read_text(encoding="utf-8", errors="replace")
         m = re.search(r'XDG_DESKTOP_DIR="([^"]+)"', cfg)
         if m:
             dirs.append(Path(m.group(1).replace("$HOME", str(HOME))))
@@ -414,35 +422,71 @@ def _read_desktop(p: Path) -> dict:
     return dict(cp["Desktop Entry"]) if cp.has_section("Desktop Entry") else {}
 
 
-def _clean_exec(cmd: str) -> str:
-    """Exec= line without field codes (%f, %U, …) and Flatpak's @@ file markers."""
-    try:
-        parts = shlex.split(cmd)
-    except ValueError:
-        return cmd
-    parts = [a for a in parts if not re.fullmatch(r"%[a-zA-Z]", a) and a not in ("@@", "@@u")]
-    parts = [a for a in parts if a != "--file-forwarding"]
-    return " ".join(shlex.quote(a) for a in parts)
-
-
 def _image_from_icon(icon: str) -> str:
-    return icon if icon and os.path.isabs(icon) and icon.lower().endswith((".png", ".jpg", ".jpeg")) \
+    icon = _expand(icon)
+    return icon if icon and os.path.isabs(icon) and icon.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) \
         and os.path.exists(icon) else ""
+
+
+def _resolve_proton_name(name: str) -> str:
+    """Resolve a Proton/compat tool name (from Faugus/Kisel) to a directory containing 'proton'."""
+    name = (name or "").strip()
+    if not name or name.lower() in ("default", "linux-native", "steam", "proton-default", "auto"):
+        return ""
+    exp = _expand(name)
+    if os.path.isdir(exp) and (Path(exp) / "proton").is_file():
+        return exp
+    if os.path.isfile(exp) and Path(exp).name == "proton":
+        return str(Path(exp).parent)
+    if name.lower().startswith("proton-cachyos") and "system" in name.lower():
+        for sys_p in (Path("/usr/share/steam/compatibilitytools.d/proton-cachyos-slr"),
+                      Path("/usr/share/steam/compatibilitytools.d/proton-cachyos")):
+            if (sys_p / "proton").is_file():
+                return str(sys_p)
+    compat_dirs = [
+        HOME / ".local/share/Steam/compatibilitytools.d",
+        HOME / ".steam/root/compatibilitytools.d",
+        HOME / ".steam/steam/compatibilitytools.d",
+        Path("/usr/share/steam/compatibilitytools.d"),
+        HOME / ".var/app/com.valvesoftware.Steam/data/Steam/compatibilitytools.d",
+        HOME / ".local/share/Steam/steamapps/common",
+    ]
+    low = name.lower()
+    for d in compat_dirs:
+        if not d.is_dir():
+            continue
+        direct = d / name
+        if (direct / "proton").is_file():
+            return str(direct)
+        for child in d.iterdir():
+            if child.is_dir() and child.name.lower() == low and (child / "proton").is_file():
+                return str(child)
+    return ""
+
+
+def _prefix_drive_c(prefix: Path) -> Path | None:
+    """Return drive_c inside either a plain Wine prefix (<prefix>/drive_c) or Proton prefix (<prefix>/pfx/drive_c)."""
+    for cand in (prefix / "drive_c", prefix / "pfx" / "drive_c"):
+        if cand.is_dir():
+            return cand
+    return None
 
 
 _JUNK = re.compile(r"(unins\d*|uninstall|setup|install|vcredist|vc_redist|dxsetup|dotnet|directx|"
                    r"crash|report|launcherpatcher|ue4prereq|prereq|easyanticheat|eac|battleye|be_service|"
-                   r"redist|update|updater|helper|config|settings|cefprocess|webhelper|7z|unitycrashhandler)", re.I)
+                   r"redist|update|updater|helper|config|settings|cefprocess|webhelper|7z|unitycrashhandler|"
+                   r"qtwebengineprocess|createdump|dxwebsetup)", re.I)
 _SKIP_DIRS = {"windows", "programdata", "users", "program files/common files",
               "program files (x86)/common files", "program files/windows nt",
               "program files (x86)/windows nt", "program files/internet explorer",
               "program files (x86)/internet explorer", "program files/windows media player",
               "program files (x86)/windows media player", "program files/microsoft.net",
-              "program files (x86)/microsoft.net", "program files (x86)/microsoft"}
+              "program files (x86)/microsoft.net", "program files (x86)/microsoft",
+              "program files/microsoft", "program files/steam", "program files (x86)/steam"}
 
 
 def windows_games_in(drive_c: Path) -> list[str]:
-    """Best guess for the games installed in a Wine prefix: per install folder the biggest
+    """Best guess for the games installed in a Wine/Proton prefix: per install folder the biggest
     .exe that isn't an installer, redistributable or crash handler."""
     if not drive_c.is_dir():
         return []
@@ -460,7 +504,6 @@ def windows_games_in(drive_c: Path) -> list[str]:
                 continue
             p = Path(root) / f
             parts = rel.parts
-            # install folder: drive_c/<X> or drive_c/Program Files*/<X>, drive_c/Games/<X>
             if parts and parts[0].lower() in ("program files", "program files (x86)", "games", "gog games") and len(parts) > 1:
                 key = drive_c / parts[0] / parts[1]
             elif parts:
@@ -471,7 +514,7 @@ def windows_games_in(drive_c: Path) -> list[str]:
                 size = p.stat().st_size
             except OSError:
                 continue
-            if size < 200_000:
+            if size < 50_000:
                 continue
             if key not in best or size > best[key][0]:
                 best[key] = (size, str(p))
@@ -479,150 +522,411 @@ def windows_games_in(drive_c: Path) -> list[str]:
 
 
 def _nice_name(exe: str, drive_c: Path) -> str:
-    rel = Path(exe).relative_to(drive_c).parts
+    try:
+        rel = Path(exe).relative_to(drive_c).parts
+    except ValueError:
+        return Path(exe).stem
     folder = rel[1] if rel and rel[0].lower() in ("program files", "program files (x86)", "games", "gog games") \
-        and len(rel) > 2 else rel[0]
+        and len(rel) > 2 else (rel[0] if rel else Path(exe).stem)
     return re.sub(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Za-z])", " ", folder).replace("_", " ").strip()
 
 
 # =========================================================================== Faugus Launcher
+def _faugus_files() -> list[tuple[Path, Path]]:
+    """Return (games.json, base_dir) pairs for native and Flatpak Faugus Launcher."""
+    bases = [
+        HOME / ".config/faugus-launcher",
+        HOME / ".local/share/faugus-launcher",
+        HOME / ".var/app/io.github.Faugus.faugus-launcher/config/faugus-launcher",
+        HOME / ".var/app/io.github.Faugus.faugus-launcher/data/faugus-launcher",
+    ]
+    out: list[tuple[Path, Path]] = []
+    seen: set[str] = set()
+    for base in bases:
+        gj = base / "games.json"
+        if gj.is_file():
+            key = os.path.realpath(str(gj))
+            if key not in seen:
+                seen.add(key)
+                out.append((gj, base))
+    return out
+
+
+def _faugus_game_from_entry(e: dict, base: Path) -> tuple[Game | None, str]:
+    """Build a direct-launch Game from a Faugus games.json entry (no faugus-launcher/umu wrapper,
+    so Steam's Donor AppID and overlay stay attached for Remote Play Together)."""
+    from .launcher import parse_launch_options
+
+    gid = str(e.get("gameid") or "").strip()
+    title = str(e.get("title") or gid).strip()
+    raw_path = _expand(str(e.get("path") or ""))
+    raw_runner = str(e.get("runner") or "").strip()
+    if not gid:
+        gid = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "game"
+    if not raw_path or raw_path.isdigit() or raw_runner.lower() == "steam":
+        return None, f"{title or gid} (Steam game – it's in the library already)"
+
+    env: dict[str, str] = {}
+    extra_args: list[str] = []
+    launch_args = _expand(str(e.get("launch_arguments") or ""))
+    if launch_args:
+        if "%command%" in launch_args:
+            s_env, _wrap, s_args = parse_launch_options(launch_args)
+            env.update(s_env)
+            extra_args.extend(s_args)
+        else:
+            try:
+                toks = shlex.split(launch_args)
+            except ValueError:
+                toks = launch_args.split()
+            for tok in toks:
+                if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok):
+                    k, _sep, v = tok.partition("=")
+                    env[k] = v
+                else:
+                    extra_args.append(tok)
+    game_args = _expand(str(e.get("game_arguments") or ""))
+    args = " ".join([*extra_args, *([game_args] if game_args else [])]).strip()
+
+    if raw_runner.lower() == "linux-native":
+        runner = "native"
+        proton = ""
+    else:
+        runner = _runner_for(raw_path, "windows")
+        proton = _resolve_proton_name(raw_runner) if runner == "proton" else ""
+    prefix = _expand(str(e.get("prefix") or "")) if runner != "native" else ""
+    wd = str(Path(raw_path).parent)
+    img = ""
+    # Search both data and config dirs (covers/banners often live in share while games.json may live in config or share)
+    alt_bases = [base]
+    if base.parent.name == "config":
+        alt_bases.append(base.parent.parent / "data" / base.name)
+    elif base.parent.name == "data":
+        alt_bases.append(base.parent.parent / "config" / base.name)
+    elif str(base).endswith(".config/faugus-launcher"):
+        alt_bases.append(HOME / ".local/share/faugus-launcher")
+    cands: list[Path | None] = []
+    for b in alt_bases:
+        cands.extend([
+            b / "covers" / f"{gid}.png",
+            b / "covers" / f"{gid}.jpg",
+            b / "banners" / f"{gid}.png",
+            b / "banners" / f"{gid}.jpg",
+            b / "icons" / f"{gid}.png",
+        ])
+    cands.extend([
+        Path(_expand(str(e.get("cover") or ""))) if e.get("cover") else None,
+        Path(_expand(str(e.get("icon") or ""))) if e.get("icon") else None,
+    ])
+    for cand in cands:
+        if cand and cand.is_file() and cand.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+            img = str(cand)
+            break
+
+    g = Game(
+        name=title or gid,
+        runner=runner,
+        exe=raw_path,
+        args=args,
+        workdir=wd,
+        env=env,
+        proton=proton,
+        prefix=prefix,
+        image=img,
+        source=f"faugus:{gid}",
+    )
+    return g, ""
+
+
 def import_faugus() -> ImportResult:
     res = ImportResult("Faugus Launcher")
-    variants = [(HOME / ".local/share/faugus-launcher", False),
-                (HOME / ".var/app/io.github.Faugus.faugus-launcher/data/faugus-launcher", True)]
-    for data, flatpak in variants:
-        games = _json(data / "games.json")
-        if games is None:
-            continue
+    seen_ids: set[str] = set()
+    for gj, base in _faugus_files():
         res.found = True
-        if flatpak:
-            base = "flatpak run --command=/app/bin/faugus-launcher io.github.Faugus.faugus-launcher"
-        else:
-            base = shlex.quote(shutil.which("faugus-launcher") or "faugus-launcher")
-        for e in games if isinstance(games, list) else []:
-            gid, title = str(e.get("gameid") or ""), e.get("title") or ""
-            if not gid:
+        entries = _json(gj)
+        if not isinstance(entries, list):
+            continue
+        for e in entries:
+            if not isinstance(e, dict):
                 continue
-            if e.get("runner") == "Steam":
-                res.skipped.append(f"{title} (Steam game – it's in the library already)")
+            gid = str(e.get("gameid") or "").strip()
+            if gid and gid in seen_ids:
                 continue
-            g = Game(name=title or gid, runner="command", exe=f"{base} --game {shlex.quote(gid)}",
-                     workdir=str(Path(e.get("path") or "").parent) if e.get("path") else "",
-                     source=f"faugus:{gid}")
-            for p in (data / "banners" / f"{gid}.png", Path(e.get("cover") or "/nonexistent"),
-                      data / "covers" / f"{gid}.png", Path(e.get("icon") or "/nonexistent")):
-                if p.is_file():
-                    g.image = str(p)
-                    break
+            g, skip = _faugus_game_from_entry(e, base)
+            if not g:
+                if skip:
+                    res.skipped.append(skip)
+                continue
+            seen_ids.add(g.source)
             res.games.append(g)
     return res
 
 
 # =========================================================================== Kisel
-def import_kisel() -> ImportResult:
-    """Kisel has no library of its own: its games are its desktop shortcuts (*.kisel.desktop)."""
-    res = ImportResult("Kisel")
-    res.found = bool(shutil.which("kisel")) or (HOME / ".var/app/io.github.seinedkoda.kisel").is_dir() \
-        or (HOME / ".config/kisel").is_dir()
-    seen = set()
-    for d in _desktop_dirs():
-        for f in sorted(d.glob("*.kisel.desktop")):
-            if f.name in seen:
-                continue
-            seen.add(f.name)
-            res.found = True
-            e = _read_desktop(f)
-            cmd = _clean_exec(e.get("Exec", ""))
-            if not cmd:
-                res.skipped.append(f"{f.name} (no Exec line)")
-                continue
-            exe = ""
-            try:
-                parts = shlex.split(cmd)
-                exe = next((a for a in reversed(parts) if a.lower().endswith((".exe", ".bat", ".msi", ".lnk"))), "")
-            except ValueError:
-                pass
-            g = Game(name=e.get("Name") or f.name[:-len(".kisel.desktop")], runner="command", exe=cmd,
-                     workdir=str(Path(exe).parent) if exe else "", source=f"kisel:{f.name}",
-                     image=_image_from_icon(e.get("Icon", "")))
-            res.games.append(g)
-    # games installed inside Kisel's prefixes (its prefix folder can be moved in the settings)
-    have = {Path(g.workdir) for g in res.games if g.workdir}
-    for prefix in kisel_prefixes():
-        res.found = True
-        for exe in windows_games_in(prefix / "drive_c"):
-            if Path(exe).parent in have:
-                continue
-            have.add(Path(exe).parent)
-            res.games.append(Game(name=_nice_name(exe, prefix / "drive_c"), runner="command",
-                                  exe=kisel_command(str(prefix), exe), workdir=str(Path(exe).parent),
-                                  source=f"kisel:{exe}"))
-    return res
+def _read_qsettings(path: Path) -> tuple[dict[str, str], dict[str, str]]:
+    """Read a Qt INI config file (kisel.conf / prefix.conf) -> (general_kv, env_kv)."""
+    general: dict[str, str] = {}
+    env: dict[str, str] = {}
+    if not path.is_file():
+        return general, env
+    cp = configparser.RawConfigParser(strict=False, interpolation=None)
+    cp.optionxform = str
+    try:
+        cp.read(path, encoding="utf-8")
+    except (OSError, configparser.Error):
+        return general, env
+    for sec in cp.sections() + ["DEFAULT"]:
+        items = cp.defaults().items() if sec == "DEFAULT" else cp.items(sec)
+        if sec.lower() in ("env", "environment"):
+            for k, v in items:
+                env[k] = v.strip().strip('"')
+        else:
+            for k, v in items:
+                general[k] = v.strip().strip('"')
+    return general, env
 
 
-def kisel_command(prefix: str, exe: str) -> str:
-    if shutil.which("kisel"):
-        return f"kisel -p {shlex.quote(prefix)} {shlex.quote(exe)}"
-    return f"flatpak run io.github.seinedkoda.kisel -p {shlex.quote(prefix)} {shlex.quote(exe)}"
+def _kisel_config() -> tuple[bool, list[Path], dict[str, str], dict[str, str]]:
+    """Read Kisel's config files -> (found, prefix_root_dirs, general_kv, env_kv)."""
+    found = bool(shutil.which("kisel")) or (HOME / ".var/app/io.github.seinedkoda.kisel").is_dir() \
+        or (HOME / ".config/kisel").is_dir() or (HOME / ".config/Kisel").is_dir()
+    conf_paths = [
+        HOME / ".config/kisel/kisel.conf",
+        HOME / ".config/Kisel/Kisel.conf",
+        HOME / ".config/seinedkoda/kisel.conf",
+        HOME / ".var/app/io.github.seinedkoda.kisel/config/kisel/kisel.conf",
+        HOME / ".var/app/io.github.seinedkoda.kisel/config/Kisel/Kisel.conf",
+    ]
+    gen_all: dict[str, str] = {}
+    env_all: dict[str, str] = {}
+    dirs: list[Path] = []
+    for conf in conf_paths:
+        if not conf.is_file():
+            continue
+        found = True
+        gen, env = _read_qsettings(conf)
+        gen_all.update(gen)
+        env_all.update(env)
+        for k, v in gen.items():
+            if k.lower() in ("prefixesdir", "prefixdir", "prefixes_dir", "prefix_dir", "prefixpath") and v:
+                p = Path(_expand(v))
+                if p not in dirs:
+                    dirs.append(p)
+    # Also check Kisel's log ("PREFIX: …") in case the prefix folder was moved
+    for log_ in (HOME / ".local/share/kisel/kisel.log",
+                 HOME / ".var/app/io.github.seinedkoda.kisel/data/kisel/kisel.log"):
+        try:
+            text = log_.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        found = True
+        for m in re.finditer(r'PREFIX:\s*"?([^"\n]+)"?', text):
+            cand = Path(_expand(m.group(1))).parent
+            if cand not in dirs:
+                dirs.append(cand)
+    for d in (HOME / ".local/share/kisel/prefixes",
+              HOME / ".var/app/io.github.seinedkoda.kisel/data/kisel/prefixes"):
+        if d.is_dir():
+            found = True
+            if d not in dirs:
+                dirs.append(d)
+    return found, dirs, gen_all, env_all
+
+
+def _parse_kisel_exec(exec_val: str, prefix_roots: list[Path]) -> tuple[str, str]:
+    """Parse a Kisel Exec= line or shell command -> (exe_path, prefix_path)."""
+    try:
+        tokens = shlex.split(exec_val)
+    except ValueError:
+        tokens = exec_val.split()
+    tokens = [a for a in tokens if not re.fullmatch(r"%[a-zA-Z]", a) and a not in ("@@", "@@u", "--file-forwarding")]
+    exe_path = ""
+    prefix_path = ""
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in ("-p", "--prefix") and i + 1 < len(tokens):
+            pv = _expand(tokens[i + 1])
+            if os.path.isabs(pv):
+                prefix_path = pv
+            else:
+                match = next((str(r / pv) for r in prefix_roots if (r / pv).is_dir()), "")
+                prefix_path = match or (str(prefix_roots[0] / pv) if prefix_roots else pv)
+            i += 2
+            continue
+        if tok.startswith("--prefix="):
+            pv = _expand(tok.split("=", 1)[1])
+            if os.path.isabs(pv):
+                prefix_path = pv
+            else:
+                match = next((str(r / pv) for r in prefix_roots if (r / pv).is_dir()), "")
+                prefix_path = match or (str(prefix_roots[0] / pv) if prefix_roots else pv)
+            i += 1
+            continue
+        exp = _expand(tok)
+        if exp.startswith("/") and Path(exp).name not in ("kisel", "flatpak", "env", "sh", "bash"):
+            if exp.lower().endswith((".exe", ".bat", ".msi", ".lnk", ".appimage", ".sh")) or os.path.isfile(exp):
+                exe_path = exp
+        i += 1
+    return exe_path, prefix_path
+
+
+def _kisel_prefix_settings(prefix: Path, app_gen: dict[str, str], app_env: dict[str, str]) -> tuple[str, dict[str, str]]:
+    p_gen, p_env = _read_qsettings(prefix / ".kisel" / "prefix.conf")
+    merged_env = dict(app_env)
+    merged_env.update(p_env)
+    ct = p_gen.get("ct") or p_gen.get("compatTool") or app_gen.get("ct") or app_gen.get("compatTool") or ""
+    return _resolve_proton_name(ct), merged_env
 
 
 def kisel_prefixes() -> list[Path]:
-    """Prefixes in Kisel's prefix folder (default ~/.local/share/kisel/prefixes, changeable)."""
-    dirs = []
-    for conf in (HOME / ".config/kisel/kisel.conf", HOME / ".var/app/io.github.seinedkoda.kisel/config/kisel/kisel.conf"):
-        cp = configparser.RawConfigParser(strict=False, interpolation=None)
-        try:
-            cp.read(conf, encoding="utf-8")
-        except configparser.Error:
-            continue
-        for sec in cp.sections() + ["DEFAULT"]:
-            v = cp.get(sec, "prefixesDir", fallback="") if sec != "DEFAULT" else cp.defaults().get("prefixesdir", "")
-            if v:
-                dirs.append(Path(os.path.expanduser(v.strip('"'))))
-    dirs += [HOME / ".local/share/kisel/prefixes",
-             HOME / ".var/app/io.github.seinedkoda.kisel/data/kisel/prefixes"]
-    # the last run is in Kisel's log ("PREFIX: …")
-    for log_ in (HOME / ".local/share/kisel/kisel.log", HOME / ".var/app/io.github.seinedkoda.kisel/data/kisel/kisel.log"):
-        try:
-            m = re.search(r'PREFIX:\s*"?([^"\n]+)"?', log_.read_text(errors="replace"))
-            if m:
-                dirs.append(Path(m.group(1)).parent)
-        except OSError:
-            pass
-    out, seen = [], set()
+    """All Wine/Proton prefixes inside Kisel's configured or default prefix folders."""
+    _found, dirs, _gen, _env = _kisel_config()
+    out: list[Path] = []
+    seen: set[Path] = set()
     for d in dirs:
         if not d.is_dir():
             continue
-        for p in sorted(d.iterdir()):
-            if p.is_dir() and (p / "drive_c").is_dir() and p.resolve() not in seen:
-                seen.add(p.resolve())
-                out.append(p)
+        if _prefix_drive_c(d):
+            rd = d.resolve()
+            if rd not in seen:
+                seen.add(rd)
+                out.append(d)
+            continue
+        try:
+            children = sorted(d.iterdir())
+        except OSError:
+            continue
+        for p in children:
+            if p.is_dir() and _prefix_drive_c(p):
+                rd = p.resolve()
+                if rd not in seen:
+                    seen.add(rd)
+                    out.append(p)
     return out
 
 
+def import_kisel() -> ImportResult:
+    """Import Kisel games directly via Proton (from both *.kisel.desktop shortcuts and Kisel prefixes)."""
+    res = ImportResult("Kisel")
+    found, prefix_roots, app_gen, app_env = _kisel_config()
+    res.found = found
+    seen_files: set[str] = set()
+    seen_exes: set[str] = set()
+
+    # 1) Desktop shortcuts created by Kisel (*.kisel.desktop)
+    for d in _desktop_dirs():
+        for f in sorted(d.glob("*.kisel.desktop")):
+            if f.name in seen_files:
+                continue
+            seen_files.add(f.name)
+            res.found = True
+            e = _read_desktop(f)
+            exec_val = e.get("Exec", "")
+            exe, pfx = _parse_kisel_exec(exec_val, prefix_roots)
+            if not exe:
+                res.skipped.append(f"{f.name} (no start file)")
+                continue
+            proton, env = _kisel_prefix_settings(Path(pfx), app_gen, app_env) if pfx else (
+                _resolve_proton_name(app_gen.get("ct", "")), dict(app_env))
+            runner = _runner_for(exe, "windows")
+            g = Game(
+                name=e.get("Name") or f.name[:-len(".kisel.desktop")],
+                runner=runner,
+                exe=exe,
+                workdir=str(Path(exe).parent),
+                env=env,
+                proton=proton if runner == "proton" else "",
+                prefix=pfx if runner != "native" else "",
+                image=_image_from_icon(e.get("Icon", "")),
+                source=f"kisel:{f.name}",
+            )
+            seen_exes.add(os.path.realpath(exe))
+            res.games.append(g)
+
+    # 2) Games installed inside Kisel's prefixes (including custom moved prefixesDir)
+    for prefix in kisel_prefixes():
+        res.found = True
+        dc = _prefix_drive_c(prefix)
+        if not dc:
+            continue
+        proton, env = _kisel_prefix_settings(prefix, app_gen, app_env)
+        for exe in windows_games_in(dc):
+            rp = os.path.realpath(exe)
+            if rp in seen_exes:
+                continue
+            seen_exes.add(rp)
+            res.games.append(Game(
+                name=_nice_name(exe, dc),
+                runner="proton",
+                exe=exe,
+                workdir=str(Path(exe).parent),
+                env=dict(env),
+                proton=proton,
+                prefix=str(prefix),
+                source=f"kisel:{exe}",
+            ))
+    return res
+
+
 # =========================================================================== Xodus Nexus
+def _find_nexus_binary() -> str:
+    for name in ("nexus-launcher", "xodus-nexus"):
+        w = shutil.which(name)
+        if w:
+            return w
+    for cand in (
+        HOME / "Applications/Nexus-Launcher.AppImage",
+        HOME / "Applications/Xodus-Nexus.AppImage",
+        HOME / ".local/bin/nexus-launcher",
+        HOME / ".local/bin/xodus-nexus",
+        HOME / ".local/share/xodus-nexus/Nexus-Launcher.AppImage",
+    ):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return ""
+
+
 def import_nexus() -> ImportResult:
     res = ImportResult("Xodus Nexus")
     jobs = []
-    for prof in (HOME / ".config/xodus-nexus", HOME / ".config/Nexus Launcher"):
+    seen_ids: set[str] = set()
+    nexus_bin = _find_nexus_binary()
+    for prof in (HOME / ".config/xodus-nexus",
+                 HOME / ".config/Nexus Launcher",
+                 HOME / ".var/app/org.xodusgaming.nexus/config/xodus-nexus"):
         state = _json(prof / "launcher-state.json")
         if state is None:
             continue
         res.found = True
         entry = prof / "shortcuts" / "launch-game"
         for e in state.get("games") or []:
-            gid, title = str(e.get("id") or ""), e.get("title") or ""
-            if not gid:
+            if not isinstance(e, dict):
                 continue
-            if e.get("installState") not in ("ready", "imported"):
+            gid, title = str(e.get("id") or "").strip(), (e.get("title") or "").strip()
+            if not gid or gid in seen_ids:
+                continue
+            if e.get("installState") not in ("ready", "imported", None, ""):
                 res.skipped.append(f"{title or gid} (not fully installed)")
                 continue
-            if not entry.exists():
+            install_path = _expand(str(e.get("path") or ""))
+            direct_exe = _win_rel(install_path, str(e.get("executable") or "")) if install_path and e.get("executable") else ""
+            if entry.exists():
+                g = Game(name=title or gid, runner="command",
+                         exe=f"/bin/sh {shlex.quote(str(entry))} {shlex.quote(gid)}",
+                         workdir=install_path, source=f"nexus:{gid}")
+            elif direct_exe and os.path.exists(direct_exe):
+                g = Game(name=title or gid, runner=_runner_for(direct_exe, "windows"),
+                         exe=direct_exe, args=str(e.get("launchArgs") or "").strip(),
+                         workdir=str(Path(direct_exe).parent), source=f"nexus:{gid}")
+            elif nexus_bin:
+                g = Game(name=title or gid, runner="native", exe=nexus_bin,
+                         args=f"--nexus-profile {shlex.quote(str(prof))} --launch-game {shlex.quote(gid)}",
+                         workdir=install_path or str(prof), source=f"nexus:{gid}")
+            else:
                 res.skipped.append(f"{title or gid} (open Xodus Nexus once so it creates its launch helper)")
                 continue
-            g = Game(name=title or gid, runner="command",
-                     exe=f"/bin/sh {shlex.quote(str(entry))} {shlex.quote(gid)}",
-                     workdir=e.get("path") or "", source=f"nexus:{gid}")
+            seen_ids.add(gid)
             data_url = e.get("coverDataUrl") or ""
             if data_url.startswith("data:image/"):
                 try:
@@ -643,11 +947,84 @@ def import_nexus() -> ImportResult:
 # =========================================================================== Recomp / GitHub Launcher
 _RECOMP_BIN = re.compile(r"(githublauncher|n64recomplauncher|recomplauncher)", re.I)
 
+_WALK_SKIP = {
+    "node_modules", "steamapps", "compatdata", "drive_c", "prefixes", "proc", "sys", "dev",
+    "__pycache__", "cache", ".cache", "Trash", "dosdevices", "shadercache",
+    ".git", ".cargo", ".rustup", ".npm", ".mozilla", ".thunderbird", ".var", ".wine",
+    "flatpak", "Steam", "VirtualBox VMs", ".venv", "venv",
+}
+
+
+def _mount_roots() -> list[Path]:
+    """Return HOME plus mounted drives under /mnt, /media, and /run/media/<user>/*."""
+    roots: list[Path] = [HOME]
+    for base in (Path("/mnt"), Path("/media")):
+        if base.is_dir():
+            try:
+                roots.extend(p for p in sorted(base.iterdir()) if p.is_dir())
+            except OSError:
+                pass
+    rm = Path("/run/media")
+    if rm.is_dir():
+        try:
+            for child in sorted(rm.iterdir()):
+                if not child.is_dir():
+                    continue
+                # /run/media/<user>/<drive>
+                subs = [p for p in sorted(child.iterdir()) if p.is_dir()]
+                if subs:
+                    roots.extend(subs)
+                else:
+                    roots.append(child)
+        except OSError:
+            pass
+    out, seen = [], set()
+    for r in roots:
+        try:
+            rr = r.resolve()
+        except OSError:
+            continue
+        if rr not in seen:
+            seen.add(rr)
+            out.append(r)
+    return out
+
+
+def _is_recomp_settings(path: Path) -> bool:
+    data = _json(path)
+    return isinstance(data, dict) and ("AppListRepository" in data or "AppsPath" in data)
+
+
+def _walk_recomp_dirs(max_depth: int = 5, per_root_limit: int = 15000) -> list[Path]:
+    """Search HOME and every mounted drive (each with its own budget, so HOME never starves /mnt)."""
+    out: list[Path] = []
+    for root in _mount_roots():
+        base_depth = len(root.parts)
+        seen_dirs = 0
+        for cur, dirs, files in os.walk(root):
+            seen_dirs += 1
+            if seen_dirs > per_root_limit:
+                break
+            cur_p = Path(cur)
+            depth = len(cur_p.parts) - base_depth
+            dirs[:] = [
+                d for d in dirs
+                if d not in _WALK_SKIP
+                and not (d.startswith(".") and d not in (".local", ".config"))
+                and depth < max_depth
+            ]
+            hit = any(_RECOMP_BIN.search(f) for f in files)
+            if not hit and "settings.json" in files and _is_recomp_settings(cur_p / "settings.json"):
+                hit = True
+            if hit:
+                out.append(cur_p)
+    return out
+
 
 def _recomp_dirs() -> list[Path]:
     """Folders of a (portable) GithubLauncher / N64RecompLauncher installation."""
     found: list[Path] = []
-    # 1) launchers referenced by its desktop shortcuts ("… --run <name>")
+    # 1) Launchers referenced by desktop shortcuts ("… --run <name>")
     for d in _desktop_dirs():
         for f in d.glob("*.desktop"):
             ex = _read_desktop(f).get("Exec", "")
@@ -655,9 +1032,9 @@ def _recomp_dirs() -> list[Path]:
                 parts = shlex.split(ex)
             except ValueError:
                 continue
-            if parts and _RECOMP_BIN.search(os.path.basename(parts[0])) and "--run" in parts:
+            if parts and _RECOMP_BIN.search(os.path.basename(parts[0])):
                 found.append(Path(parts[0]).resolve().parent)
-    # 2) launchers referenced by Steam shortcuts (its "Add to Steam")
+    # 2) Launchers referenced by Steam shortcuts ("Add to Steam")
     for vdf_ in HOME.glob(".local/share/Steam/userdata/*/config/shortcuts.vdf"):
         try:
             raw = vdf_.read_bytes()
@@ -667,74 +1044,150 @@ def _recomp_dirs() -> list[Path]:
             p = Path(m.group(1).decode(errors="replace").strip('"'))
             if p.is_file():
                 found.append(p.parent)
-    # 3) search home and mounted drives (a few levels deep) for the launcher or its settings
-    for d in _walk_for(lambda name: bool(_RECOMP_BIN.search(name)), max_depth=5):
-        found.append(d)
+    # 3) Standard config/data locations + walk HOME and every mounted drive
+    for std in (HOME / ".config/GithubLauncher", HOME / ".config/N64RecompLauncher",
+                HOME / ".config/RecompLauncher", HOME / ".local/share/GithubLauncher",
+                HOME / ".local/share/RecompLauncher"):
+        if std.is_dir():
+            found.append(std)
+    found.extend(_walk_recomp_dirs(max_depth=5))
+
     out, seen = [], set()
     for d in found:
-        if d not in seen and ((d / "settings.json").exists() or (d / "Apps").is_dir()):
-            seen.add(d)
+        try:
+            rd = d.resolve()
+        except OSError:
+            continue
+        if rd not in seen and ((d / "settings.json").exists() or (d / "Apps").is_dir() or (d / "apps.json").exists()):
+            seen.add(rd)
             out.append(d)
-    return out
-
-
-_WALK_SKIP = {"node_modules", "steamapps", "compatdata", "drive_c", "prefixes", "proc", "sys", "dev",
-              "__pycache__", "cache", ".cache", "Trash", "dosdevices", "shadercache"}
-
-
-def _walk_for(match, max_depth: int = 5, limit_dirs: int = 40000) -> list[Path]:
-    """Folders (in home and on mounted drives) that hold a file whose name matches."""
-    roots = [HOME] + [p for base in (Path("/mnt"), Path("/media"), Path("/run/media")) if base.is_dir()
-                      for p in base.iterdir() if p.is_dir()]
-    out, seen_dirs = [], 0
-    for root in roots:
-        base_depth = len(root.parts)
-        for cur, dirs, files in os.walk(root):
-            seen_dirs += 1
-            if seen_dirs > limit_dirs:
-                return out
-            depth = len(Path(cur).parts) - base_depth
-            dirs[:] = [d for d in dirs if d not in _WALK_SKIP and not (d.startswith(".") and d not in (".local",))
-                       and depth < max_depth]
-            if any(match(f) for f in files):
-                out.append(Path(cur))
     return out
 
 
 def _pick_executable(folder: Path) -> str:
     sel = folder / "selected_executable.txt"
     if sel.exists():
-        p = sel.read_text(errors="replace").strip()
-        if os.path.exists(p):
+        p = _expand(sel.read_text(encoding="utf-8", errors="replace").strip())
+        if p and os.path.exists(p):
             return p
-    cands = []
-    for p in list(folder.glob("*")) + list(folder.glob("*/*")):
-        if not p.is_file() or p.suffix.lower() in (".so", ".txt", ".json", ".md", ".png", ".ini", ".cfg", ".dll"):
-            continue
-        try:
-            head = p.open("rb").read(4)
-        except OSError:
-            continue
-        if (head == b"\x7fELF" and os.access(p, os.X_OK)) or p.suffix.lower() in (".appimage",):
-            cands.append(p)
-        elif p.suffix.lower() == ".exe":
-            cands.append(p)
+    cands: list[Path] = []
+    for pattern in ("*", "*/*", "*/*/*"):
+        for p in folder.glob(pattern):
+            if not p.is_file():
+                continue
+            low = p.name.lower()
+            if p.suffix.lower() in (".so", ".txt", ".json", ".md", ".png", ".jpg", ".jpeg", ".ini", ".cfg",
+                                    ".dll", ".dat", ".pak", ".bin", ".z64", ".n64", ".v64", ".rom", ".iso",
+                                    ".zip", ".tar", ".gz", ".7z", ".log", ".toml", ".yaml", ".yml"):
+                continue
+            if _JUNK.search(low) or ".so." in low:
+                continue
+            try:
+                head = p.open("rb").read(18)
+            except OSError:
+                continue
+            if p.suffix.lower() == ".appimage":
+                cands.append(p)
+            elif head[:4] == b"\x7fELF" and len(head) >= 18:
+                # ET_EXEC (2) or PIE ET_DYN (3); ignore shared libs (already filtered by .so/.so.)
+                e_type = int.from_bytes(head[16:18], "little")
+                if e_type in (2, 3) and (os.access(p, os.X_OK) or p.suffix == ""):
+                    cands.append(p)
+            elif p.suffix.lower() == ".exe":
+                cands.append(p)
     # native before Windows, shallow before deep, larger (the game) before small helpers
     cands.sort(key=lambda p: (p.suffix.lower() == ".exe", len(p.relative_to(folder).parts),
                               -p.stat().st_size))
     return str(cands[0]) if cands else ""
 
 
+def _resolve_recomp_apps_dir(base: Path, settings: dict) -> Path:
+    raw = str(settings.get("AppsPath") or settings.get("appsPath") or settings.get("apps_path") or "").strip()
+    if not raw:
+        return base / "Apps"
+    exp = _expand(raw)
+    p = Path(exp)
+    return p if p.is_absolute() else (base / p)
+
+
+def _import_recomp_tauri(res: ImportResult, seen_exes: set[str]):
+    """Also support elripalda/RecompLauncher (library.json with settings.library_dir / extra_libraries)."""
+    cfg_files = [
+        HOME / ".config/recomp-launcher/library.json",
+        HOME / ".local/share/recomp-launcher/library.json",
+        HOME / ".var/app/com.elripalda.RecompLauncher/config/recomp-launcher/library.json",
+        HOME / ".var/app/com.elripalda.RecompLauncher/data/recomp-launcher/library.json",
+    ]
+    for lf in cfg_files:
+        data = _json(lf)
+        if not isinstance(data, dict):
+            continue
+        res.found = True
+        installed = data.get("installed") or data.get("games") or []
+        if isinstance(installed, dict):
+            installed = list(installed.values())
+        for e in installed:
+            if not isinstance(e, dict):
+                continue
+            name = str(e.get("name") or e.get("title") or e.get("id") or "").strip()
+            exe = _expand(str(e.get("executable") or e.get("exe") or e.get("binary") or ""))
+            install_dir = _expand(str(e.get("install_dir") or e.get("path") or ""))
+            if not exe and install_dir and os.path.isdir(install_dir):
+                exe = _pick_executable(Path(install_dir))
+            if not exe or not os.path.exists(exe):
+                if name:
+                    res.skipped.append(f"{name} (no start file)")
+                continue
+            rp = os.path.realpath(exe)
+            if rp in seen_exes:
+                continue
+            seen_exes.add(rp)
+            res.games.append(Game(
+                name=name or Path(exe).stem,
+                runner="proton" if exe.lower().endswith(".exe") else "native",
+                exe=exe,
+                workdir=str(Path(exe).parent),
+                source=f"recomp:{e.get('id') or Path(exe).parent.name}",
+            ))
+        st = data.get("settings") or {}
+        extra_dirs: list[Path] = []
+        if st.get("library_dir"):
+            extra_dirs.append(Path(_expand(str(st["library_dir"]))))
+        for ed in st.get("extra_libraries") or []:
+            if isinstance(ed, str) and ed:
+                extra_dirs.append(Path(_expand(ed)))
+        for lib_dir in extra_dirs:
+            if not lib_dir.is_dir():
+                continue
+            for folder in sorted(p for p in lib_dir.iterdir() if p.is_dir()):
+                exe = _pick_executable(folder)
+                if not exe:
+                    continue
+                rp = os.path.realpath(exe)
+                if rp in seen_exes:
+                    continue
+                seen_exes.add(rp)
+                name = re.sub(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Za-z])", " ", folder.name).replace("_", " ")
+                res.games.append(Game(
+                    name=name,
+                    runner="proton" if exe.lower().endswith(".exe") else "native",
+                    exe=exe,
+                    workdir=str(Path(exe).parent),
+                    source=f"recomp:{folder.name}",
+                ))
+
+
 def import_recomp() -> ImportResult:
     res = ImportResult("Recomp Launcher")
+    seen_exes: set[str] = set()
     for d in _recomp_dirs():
         res.found = True
         settings = _json(d / "settings.json") or {}
-        log.info("Recomp Launcher: %s (apps: %s)", d, settings.get("AppsPath") or d / "Apps")
-        apps_dir = Path(os.path.expanduser(settings.get("AppsPath") or "")) if settings.get("AppsPath") else d / "Apps"
+        apps_dir = _resolve_recomp_apps_dir(d, settings)
+        log.info("Recomp Launcher: %s (apps: %s)", d, apps_dir)
         names = {}
         for e in ((_json(d / "apps.json") or {}).get("apps") or []):
-            if e.get("folderName"):
+            if isinstance(e, dict) and e.get("folderName"):
                 names[e["folderName"]] = e.get("name") or e["folderName"]
         if not apps_dir.is_dir():
             continue
@@ -744,51 +1197,192 @@ def import_recomp() -> ImportResult:
             if not exe:
                 res.skipped.append(f"{name} (no start file – not downloaded yet?)")
                 continue
+            rp = os.path.realpath(exe)
+            if rp in seen_exes:
+                continue
+            seen_exes.add(rp)
             g = Game(name=name, runner="proton" if exe.lower().endswith(".exe") else "native", exe=exe,
                      workdir=str(Path(exe).parent), source=f"recomp:{folder.name}")
             icons = d / "Cache" / "Icons"
             if icons.is_dir():
-                hit = next((p for p in icons.glob(f"{folder.name}*") if p.suffix.lower() in (".png", ".jpg")), None)
+                hit = next((p for p in icons.glob(f"{folder.name}*") if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")), None)
                 if hit:
                     g.image = str(hit)
             res.games.append(g)
+    _import_recomp_tauri(res, seen_exes)
     return res
 
 
 def import_folder(folder: str) -> ImportResult:
     """Import from a folder the user picked: a Recomp/GitHub Launcher folder, its apps folder,
-    a Kisel prefix folder, a single Wine prefix or a folder of games (one per subfolder)."""
-    d = Path(folder)
+    a Kisel root or prefix folder, a single Wine/Proton prefix, a folder of games (one per subfolder)
+    or a single game folder."""
+    d = Path(_expand(folder))
     res = ImportResult(d.name or str(d), found=True)
+    if not d.is_dir():
+        return res
+    recomp_names: dict[str, str] = {}
+    recomp_icons: Path | None = None
     settings = _json(d / "settings.json")
     if isinstance(settings, dict) and ("AppListRepository" in settings or "AppsPath" in settings):
-        apps = Path(os.path.expanduser(settings.get("AppsPath") or "")) if settings.get("AppsPath") else d / "Apps"
-        d = apps if apps.is_dir() else d
-    prefixes = [p for p in d.iterdir() if p.is_dir() and (p / "drive_c").is_dir()] if d.is_dir() else []
-    if (d / "drive_c").is_dir():
+        for e in ((_json(d / "apps.json") or {}).get("apps") or []):
+            if isinstance(e, dict) and e.get("folderName"):
+                recomp_names[e["folderName"]] = e.get("name") or e["folderName"]
+        if (d / "Cache" / "Icons").is_dir():
+            recomp_icons = d / "Cache" / "Icons"
+        apps = _resolve_recomp_apps_dir(d, settings)
+        if apps.is_dir():
+            d = apps
+    elif (d / "Apps").is_dir() and (d / "apps.json").is_file():
+        for e in ((_json(d / "apps.json") or {}).get("apps") or []):
+            if isinstance(e, dict) and e.get("folderName"):
+                recomp_names[e["folderName"]] = e.get("name") or e["folderName"]
+        if (d / "Cache" / "Icons").is_dir():
+            recomp_icons = d / "Cache" / "Icons"
+        d = d / "Apps"
+    elif (d / "prefixes").is_dir() and any(_prefix_drive_c(p) for p in (d / "prefixes").iterdir() if p.is_dir()):
+        # User picked Kisel's root folder (e.g. /mnt/Videos/Kisel) instead of /mnt/Videos/Kisel/prefixes
+        d = d / "prefixes"
+
+    prefixes = [p for p in sorted(d.iterdir()) if p.is_dir() and _prefix_drive_c(p)]
+    if _prefix_drive_c(d):
         prefixes = [d]
     if prefixes:
-        kisel = bool(shutil.which("kisel")) or (HOME / ".var/app/io.github.seinedkoda.kisel").is_dir()
+        _found, _dirs, app_gen, app_env = _kisel_config()
         for prefix in prefixes:
-            for exe in windows_games_in(prefix / "drive_c"):
-                name = _nice_name(exe, prefix / "drive_c")
-                if kisel:
-                    g = Game(name=name, runner="command", exe=kisel_command(str(prefix), exe),
-                             workdir=str(Path(exe).parent), source=f"folder:{exe}")
-                else:
-                    g = Game(name=name, runner="proton", exe=exe, prefix=str(prefix),
-                             workdir=str(Path(exe).parent), source=f"folder:{exe}")
-                res.games.append(g)
+            dc = _prefix_drive_c(prefix)
+            if not dc:
+                continue
+            proton, env = _kisel_prefix_settings(prefix, app_gen, app_env)
+            for exe in windows_games_in(dc):
+                name = _nice_name(exe, dc)
+                res.games.append(Game(
+                    name=name,
+                    runner="proton",
+                    exe=exe,
+                    prefix=str(prefix),
+                    proton=proton,
+                    env=dict(env),
+                    workdir=str(Path(exe).parent),
+                    source=f"folder:{exe}",
+                ))
         return res
-    for sub in sorted(p for p in d.iterdir() if p.is_dir()) if d.is_dir() else []:
+
+    # Direct standalone AppImages / game binaries directly inside d
+    seen_exes: set[str] = set()
+    for f in sorted(p for p in d.iterdir() if p.is_file()):
+        if f.suffix.lower() == ".appimage" and not _JUNK.search(f.name):
+            rp = os.path.realpath(str(f))
+            seen_exes.add(rp)
+            name = re.sub(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Za-z])", " ", f.stem).replace("_", " ")
+            res.games.append(Game(name=name, runner="native", exe=str(f),
+                                  workdir=str(d), source=f"folder:{f}"))
+
+    subs = sorted(p for p in d.iterdir() if p.is_dir() and not p.name.startswith(".") and p.name not in _WALK_SKIP)
+    for sub in subs:
         exe = _pick_executable(sub)
-        name = re.sub(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Za-z])", " ", sub.name).replace("_", " ")
+        name = recomp_names.get(sub.name) or re.sub(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Za-z])", " ", sub.name).replace("_", " ")
         if not exe:
             res.skipped.append(f"{name} (no start file)")
             continue
+        rp = os.path.realpath(exe)
+        if rp in seen_exes:
+            continue
+        seen_exes.add(rp)
+        img = ""
+        if recomp_icons:
+            hit = next((p for p in recomp_icons.glob(f"{sub.name}*") if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")), None)
+            if hit:
+                img = str(hit)
         res.games.append(Game(name=name, runner="proton" if exe.lower().endswith(".exe") else "native",
-                              exe=exe, workdir=str(Path(exe).parent), source=f"folder:{sub}"))
+                              exe=exe, workdir=str(Path(exe).parent), image=img, source=f"folder:{sub}"))
+    # If user selected a single game folder directly (no game subfolders found)
+    if not res.games:
+        exe = _pick_executable(d)
+        if exe:
+            name = re.sub(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Za-z])", " ", d.name).replace("_", " ")
+            res.games.append(Game(name=name, runner="proton" if exe.lower().endswith(".exe") else "native",
+                                  exe=exe, workdir=str(Path(exe).parent), source=f"folder:{d}"))
+            res.skipped.clear()
     return res
+
+
+# =========================================================================== auto-unwrap legacy 0.9.0/0.9.1 wrappers
+def resolve_direct_launch(game: Game) -> Game | None:
+    """Convert legacy 0.9.0/0.9.1 wrapper entries (`faugus-launcher --game <id>` or `kisel -p <pfx> <exe>`)
+    to direct Proton/native launches so Steam's Donor AppID and overlay attach properly."""
+    if game.runner != "command":
+        return None
+    cmd = (game.exe or "").strip()
+    if not cmd:
+        return None
+    try:
+        tokens = shlex.split(cmd)
+    except ValueError:
+        tokens = cmd.split()
+
+    # 1) Faugus wrapper: faugus-launcher --game <gid>
+    if "faugus-launcher" in cmd and "--game" in tokens:
+        idx = tokens.index("--game")
+        gid = tokens[idx + 1] if idx + 1 < len(tokens) else ""
+        if not gid and game.source.startswith("faugus:"):
+            gid = game.source.split(":", 1)[1]
+        if gid:
+            for gj, base in _faugus_files():
+                entries = _json(gj)
+                if not isinstance(entries, list):
+                    continue
+                for e in entries:
+                    if isinstance(e, dict) and str(e.get("gameid") or "") == gid:
+                        direct, _skip = _faugus_game_from_entry(e, base)
+                        if direct:
+                            direct.id = game.id
+                            direct.favorite = game.favorite
+                            direct.hidden = game.hidden
+                            direct.last_played = game.last_played
+                            if game.image and not direct.image:
+                                direct.image = game.image
+                            return direct
+        return None
+
+    # 2) Kisel wrapper: kisel -p <prefix> <exe> (or flatpak run io.github.seinedkoda.kisel ...)
+    if re.search(r"(^|/| )(kisel|io\.github\.seinedkoda\.kisel)(\s|$)", cmd):
+        _found, prefix_roots, app_gen, app_env = _kisel_config()
+        exe, pfx = _parse_kisel_exec(cmd, prefix_roots)
+        if exe:
+            proton, env = _kisel_prefix_settings(Path(pfx), app_gen, app_env) if pfx else (
+                _resolve_proton_name(app_gen.get("ct", "")), dict(app_env))
+            runner = _runner_for(exe, "windows")
+            merged_env = dict(env)
+            merged_env.update(game.env or {})
+            return Game(
+                name=game.name,
+                runner=runner,
+                exe=exe,
+                args=game.args,
+                workdir=str(Path(exe).parent),
+                env=merged_env,
+                proton=proton if runner == "proton" else "",
+                prefix=pfx if runner != "native" else "",
+                source=game.source,
+                image=game.image,
+                favorite=game.favorite,
+                hidden=game.hidden,
+                last_played=game.last_played,
+                id=game.id,
+            )
+    return None
+
+
+def upgrade_wrapped_games(games: list[Game]) -> int:
+    """In-place upgrade of saved 0.9.0/0.9.1 Faugus/Kisel wrapper entries to direct Proton launches."""
+    changed = 0
+    for i, g in enumerate(games):
+        direct = resolve_direct_launch(g)
+        if direct:
+            games[i] = direct
+            changed += 1
+    return changed
 
 
 IMPORTERS = {
@@ -846,4 +1440,3 @@ def merge(existing: list[Game], new: list[Game]) -> tuple[int, int]:
             existing.append(g)
             added += 1
     return added, updated
-

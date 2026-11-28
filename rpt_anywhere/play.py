@@ -49,7 +49,7 @@ def write_request(game: Game, logfile: str) -> str:
 # nothing or a frozen picture. So games started this way are pushed onto XWayland.
 X11_HINTS = {"SDL_VIDEODRIVER": "x11", "GDK_BACKEND": "x11", "QT_QPA_PLATFORM": "xcb",
              "ELECTRON_OZONE_PLATFORM_HINT": "x11", "OZONE_PLATFORM": "x11",
-             "CLUTTER_BACKEND": "x11", "MOZ_ENABLE_WAYLAND": "0", "PROTON_ENABLE_WAYLAND": "0"}
+             "CLUTTER_BACKEND": "x11", "MOZ_ENABLE_WAYLAND": "0"}
 
 
 def force_x11(env: dict, game_env: dict) -> list[str]:
@@ -62,6 +62,10 @@ def force_x11(env: dict, game_env: dict) -> list[str]:
         if k not in game_env:
             env[k] = v
             changed.append(f"{k}={v}")
+    # Unset PROTON_ENABLE_WAYLAND rather than setting "0" (some Proton forks treat any non-empty value as truthy)
+    if "PROTON_ENABLE_WAYLAND" not in game_env and "PROTON_ENABLE_WAYLAND" in env:
+        env.pop("PROTON_ENABLE_WAYLAND", None)
+        changed.append("PROTON_ENABLE_WAYLAND=(unset)")
     # WAYLAND_DISPLAY stays: programs that insist on Wayland (e.g. Electron apps started with
     # --ozone-platform=wayland) would exit at once without it. For those add
     # --ozone-platform=x11 to the game's arguments.
