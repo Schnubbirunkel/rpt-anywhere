@@ -20,34 +20,30 @@ Steam-Spiele ohne Remote-Play-Together-Unterstützung – auch mit Kopierschutz,
 
 ## Funktionen
 
-- **Jedes Steam-Spiel** – Steam startet das Spiel selbst (Kopierschutz, Mods und Startoptionen funktionieren); [Remote Play Whatever](https://github.com/Casual-Gamer8001/RemotePlayWhatever) eröffnet im Hintergrund die Remote-Play-Together-Session dafür, auch wenn das Spiel es offiziell nicht unterstützt
-- **Spiele außerhalb von Steam** – Windows-Spiele über Proton (auch GE-Proton), Wine, native Linux-Programme, AppImages, Emulatoren oder beliebige Shell-Befehle; Steam startet sie über die eigene Nicht-Steam-Verknüpfung von RPT Anywhere – ohne Donor-Spiel
+- **Jedes Steam-Spiel** – Steam startet das Spiel selbst (Kopierschutz, Mods und Startoptionen funktionieren); RPT Anywhere eröffnet über Steams eigene interne Funktionen die Remote-Play-Together-Session dafür, auch wenn das Spiel es offiziell nicht unterstützt
+- **Spiele außerhalb von Steam** – Windows-Spiele über Proton (auch GE-Proton), Wine, native Linux-Programme, AppImages, Emulatoren oder beliebige Shell-Befehle; Steam startet sie als **temporäre** Nicht-Steam-Verknüpfung, die danach wieder verschwindet – ohne Donor-Spiel, ohne Eintrag in Steam
 - **Bildschirm teilen** – für Spiele, die Steam nicht starten kann (andere Launcher): Steam teilt deinen ganzen Bildschirm
 - **Einladen mit einem Klick** – Freundesliste mit Online-Status, Gast-Links für Leute ohne Steam-Account (landen automatisch in der Zwischenablage), verbundene Mitspieler mit Schaltern für Tastatur/Maus/Controller pro Gast und Entfernen-Knopf
+- **Nichts herunterzuladen** – die Verbindung zu Steam (Steam IPC) ist eingebaut; kein Zusatzprogramm, keine feste Verknüpfung
+- **Eingebauter Updater** – findet neue Releases auf GitHub, prüft die Prüfsumme und installiert sie mit einem Klick
 - **Schöne Bibliothek** – Cover, Favoriten, Suche und Filter, Spiele per Drag & Drop hinzufügen, Import deiner Nicht-Steam-Verknüpfungen aus Steam
-- **Geführte Einrichtung** – lädt Remote Play Whatever herunter, aktualisiert es und legt die Steam-Verknüpfung an (deine anderen Verknüpfungen bleiben unverändert, mit Backup)
-- **Live-Logs** in der App, ein **Notaus** und ein **Diagnose**-Befehl für die Fehlersuche
+- **Live-Logs** in der App, ein **IPC-Log** aller Aufrufe an Steam, ein **Notaus** und ein **Diagnose**-Befehl für die Fehlersuche
 - Oberfläche auf **Englisch und Deutsch** (in den Einstellungen umschaltbar, weitere Sprachen willkommen)
 
 ## So funktioniert's
 
-Steam bietet Remote Play Together nur für Spiele an, die es selbst gestartet hat und die es unterstützen. RPT Anywhere hat zwei Wege drumherum:
+Steam bietet Remote Play Together nur für Spiele an, die es selbst gestartet hat und die es unterstützen. RPT Anywhere spricht **direkt mit dem laufenden Steam-Client** – genauso wie [Remote Play Whatever](https://github.com/Casual-Gamer8001/RemotePlayWhatever) (RPW, MIT), nach Python portiert:
 
-**Steam-Spiele – Steam + Remote Play Whatever (Standard).** Die App lässt Steam das Spiel ganz normal starten (`steam://rungameid/…`), Kopierschutz, Startoptionen und Mods verhalten sich also wie immer. Dann steuert sie [Remote Play Whatever](https://github.com/Casual-Gamer8001/RemotePlayWhatever) (RPW, MIT) in dessen fensterlosem `--serve`-Modus. RPW spricht über Steams eigene interne, undokumentierte Funktionen mit dem laufenden Steam-Client (`IClientRemoteClientManager`, über Namen aufgelöst, damit die meisten Steam-Updates es nicht kaputt machen) und legt Remote-Play-Together-Gruppe, Einladungen und Gast-Links **für die eigene AppID des Spiels** an. RPT Anywhere lädt RPW auf Wunsch herunter und lässt es im Hintergrund laufen.
-
-**Spiele außerhalb von Steam und Bildschirm teilen – Steam-Verknüpfung.** Wie RPWs *Play a program that isn't in Steam* und *Share my screen* laufen sie als Nicht-Steam-Spiel. RPW legt dafür über Steams interne Funktionen eine temporäre Verknüpfung an, was sein `--serve`-Modus nicht anbietet; RPT Anywhere legt deshalb **einmalig eine feste Nicht-Steam-Verknüpfung „RPT Anywhere“** in Steam an (Einrichtung, Teil B).
-
-1. Klickst du ein solches Spiel an, öffnet die App diese Verknüpfung (`steam://rungameid/…`). Steam startet damit den kleinen **Agent** von RPT Anywhere als echtes Nicht-Steam-Spiel, mit Overlay.
-2. Der Agent startet dein Spiel (Proton mit Steam Linux Runtime, Wine, nativ, Befehl) als Unterprozess, Steam streamt es also. Beim Spielwechsel fliegt niemand raus.
-3. Ohne Spiel wartet die Verknüpfung nur – Steam teilt dann deinen ganzen Bildschirm (*Bildschirm teilen*).
-
-Einladungen, Gast-Links und Gast-Steuerung laufen in beiden Fällen über RPW.
+1. Ein kleiner Hilfsprozess lädt Steams eigene `steamclient.so`, verbindet sich mit dem laufenden Client (`CreateSteamPipe`, `ConnectToGlobalUser`) und holt sich die interne Schnittstelle `IClientEngine` → **`IClientRemoteClientManager`**.
+2. Deren Methoden findet er **über ihre Namen**: Jede Methode lädt ihren eigenen Namen als Text, also liest der Helfer die vtable und vergleicht die Namen – Steam-Updates, die Methoden verschieben, machen nichts kaputt.
+3. Er ruft `BCreateRemotePlayGroup`, `BCreateRemotePlayInviteAndSession` (Einladungen und Gast-Links), `SetPerUser{Keyboard,Mouse,Controller}InputEnabled` und `DisbandRemotePlayTogetherGroup` / `StopStreamingSession` auf – für das laufende Spiel, unter seiner **eigenen AppID**.
+4. **Spiele außerhalb von Steam** und **Bildschirm teilen** nutzen `IClientShortcuts::AddTemporaryShortcut`: Steam startet `rpt-anywhere --play …` als temporäres Nicht-Steam-Spiel, das sich durch dein Spiel ersetzt (gleicher Prozess, Steams Overlay bleibt). Ohne Spiel läuft ein Platzhalter, und Steam teilt den ganzen Bildschirm. Nach Spielende wird die Verknüpfung wieder entfernt.
 
 ```
  Steam-Spiel:       RPT Anywhere ──steam://rungameid/<AppID>──▶ Steam ──▶ Spiel (eigene AppID)
- Anderes Spiel:     RPT Anywhere ──steam://rungameid/<Verknüpfung>──▶ Steam ──▶ Agent ──▶ dein Spiel
- Bildschirm teilen: RPT Anywhere ──steam://rungameid/<Verknüpfung>──▶ Steam ──▶ Agent (wartet) → ganzer Bildschirm
-                    RPT Anywhere ──--serve──▶ Remote Play Whatever ──▶ Steam: RPT-Gruppe, Einladungen, Gast-Links
+ Anderes Spiel:     RPT Anywhere ──AddTemporaryShortcut──▶ Steam ──▶ rpt-anywhere --play ──exec──▶ dein Spiel
+ Bildschirm teilen: RPT Anywhere ──AddTemporaryShortcut──▶ Steam ──▶ Platzhalter → ganzer Bildschirm
+                    RPT Anywhere ──steamclient.so (IPC)──▶ IClientRemoteClientManager: Gruppe, Einladungen, Gast-Links, Eingaben
 ```
 
 ## Installation
@@ -62,38 +58,37 @@ Einladungen, Gast-Links und Gast-Steuerung laufen in beiden Fällen über RPW.
    ./install.sh
    ```
 
-Installiert wird nach `~/.local/share/rpt-anywhere/app`, mit dem Befehl `rpt-anywhere` in `~/.local/bin` und einem Eintrag im Anwendungsmenü. Root-Rechte sind nicht nötig. Zum Aktualisieren einfach `install.sh` der neuen Version ausführen; `uninstall.sh` entfernt alles wieder.
+Installiert wird nach `~/.local/share/rpt-anywhere/app`, mit dem Befehl `rpt-anywhere` in `~/.local/bin` und einem Eintrag im Anwendungsmenü. Root-Rechte sind nicht nötig. **Updates** kommen über die App selbst (Einstellungen → *Updates*, Suche beim Start); `uninstall.sh` entfernt alles wieder.
 
 Aus dem Quellcode: `git clone https://github.com/Schnubbirunkel/rpt-anywhere && cd rpt-anywhere && ./install.sh` (oder direkt `./bin/rpt-anywhere` starten).
 
-## Einrichtung (einmalig, ca. 2 Minuten)
+## Einrichtung
 
-Die Sprache stellst du unter Settings → *Language / Sprache* auf Deutsch. Dann RPT Anywhere → **Einrichtung**:
+Nichts einzurichten: Steam starten (angemeldet), dann RPT Anywhere. Die Seite **Einrichtung** zeigt den Status von Steam IPC – welche `steamclient.so` benutzt wird, wer angemeldet ist, wie viele Remote-Play-Funktionen gefunden wurden – und ein **IPC-Log** aller Aufrufe. **Neu verbinden** baut die Verbindung neu auf, z. B. nach einem Neustart von Steam.
 
-**A · Remote Play Whatever (Steam-Spiele).** Auf **Herunterladen** klicken – die App holt das Linux-AppImage aus den [RPW-Releases](https://github.com/Casual-Gamer8001/RemotePlayWhatever/releases) nach `~/.local/share/rpt-anywhere/` und startet es im Hintergrund. Ein selbst heruntergeladenes AppImage (z. B. in `~/Applications` oder `~/Downloads`) wird automatisch gefunden, oder du wählst es mit **Datei wählen**. Macht ein Steam-Update es kaputt, auf **Aktualisieren** klicken.
-
-**B · Steam-Verknüpfung (Spiele außerhalb von Steam, Bildschirm teilen).** Auf **Verknüpfung in Steam anlegen** klicken. Steam wird kurz beendet, die Verknüpfung „RPT Anywhere“ wird an deine `shortcuts.vdf` angehängt (deine anderen Verknüpfungen bleiben Byte für Byte erhalten, vorher wird eine Sicherung angelegt) und Steam wieder gestartet.
+Hast du Version 0.5.0 benutzt, wird deren feste Verknüpfung „RPT Anywhere“ automatisch aus Steam entfernt.
 
 ![Einrichtung](docs/screenshots/02-setup-de.png)
 
 ## Benutzung
 
 - **Klick auf ein Steam-Spiel:** Steam startet es; sobald es läuft, kannst du einladen. Die Session gehört zu diesem Spiel, Steam zeigt es deinen Freunden also wie gewohnt an.
-- **Klick auf ein anderes Spiel:** Steam startet die Verknüpfung „RPT Anywhere“, die dein Spiel startet. Beim Spielwechsel bleiben alle verbunden.
+- **Klick auf ein anderes Spiel:** Steam startet es als temporäres Nicht-Steam-Spiel; sobald es läuft, kannst du einladen. Nach Spielende verschwindet die Verknüpfung wieder.
 - **Bildschirm teilen** (rechter Bereich, wenn nichts läuft): für Spiele aus anderen Launchern – starte das Spiel wie gewohnt, Gäste sehen deinen Bildschirm.
-- **Einladen** im rechten Bereich: Freunde direkt einladen oder einen **Gast-Link erstellen**. Verbundene Mitspieler stehen unter *Mitspieler*; bei Steam-Spielen kannst du pro Gast Tastatur, Maus und Controller freigeben oder einen Gast entfernen.
+- **Einladen** im rechten Bereich: Freunde direkt einladen oder einen **Gast-Link erstellen**. Verbundene Mitspieler stehen unter *Mitspieler*; du kannst pro Gast Tastatur, Maus und Controller freigeben oder einen Gast entfernen.
 - **Spiele hinzufügen:** **＋ Spiel hinzufügen**, Datei ins Fenster ziehen oder **Steam-Verknüpfungen importieren**. Startarten: *Linux nativ*, *Proton* (eigener Prefix pro Spiel, Steam Linux Runtime wie bei Steam selbst), *Wine*, *Befehl / Skript*. Installierte Steam-Spiele erscheinen automatisch.
 - **Rechtsklick auf ein Spiel:** bearbeiten, Favorit, Ordner öffnen, Log anzeigen, ausblenden.
-- Schaltest du Remote Play Whatever in den Einstellungen aus, läuft alles wie in früheren Versionen über ein Donor-Spiel.
+- Schaltest du Steam IPC in den Einstellungen aus, läuft alles wie in früheren Versionen über ein Donor-Spiel.
 
 ### Kommandozeile
 
 ```
-rpt-anywhere --run "Name oder ID"    # Spiel starten (Steam-Spiele direkt, andere über die Verknüpfung)
+rpt-anywhere --run "Name oder ID"    # Spiel starten (Steam-Spiele direkt, andere als temporäre Verknüpfung)
 rpt-anywhere --run 413150            # Steam-Spiel per AppID
 rpt-anywhere --list                  # eigene Spiele auflisten
 rpt-anywhere --diagnose              # Steam-Erkennung prüfen: Bibliotheken, Startdateien, Proton
 rpt-anywhere --reset                 # Notaus: Session, Agent und letztes Spiel beenden
+rpt-anywhere --probe                 # Diagnose von Steam IPC als JSON (steamclient.so, Anmeldung, gefundene Funktionen)
 rpt-anywhere --repair-steam-config   # localconfig.vdf aus der ersten Sicherung von RPT Anywhere wiederherstellen
 rpt-anywhere --guest-link APPID      # Gast-Link über die öffentliche API für ein von Steam gestartetes Spiel (nur Spiele mit RPT)
 ```
@@ -102,18 +97,19 @@ Die Ausgabe der Kommandozeile folgt der in der App eingestellten Sprache; mit `R
 
 ## Fehlersuche
 
-- **„Remote Play Whatever passt nicht zu dieser Steam-Version“ / Einladungen scheitern nach einem Steam-Update:** Einrichtung → **Aktualisieren** holt das neueste RPW. RPW zielt auf den **stabilen** Steam-Client; mit dem Steam-Beta kann es zuerst kaputtgehen. `rpt-anywhere --diagnose` zeigt, welchen Zweig du nutzt.
+- **„Steam IPC findet Steams Remote-Play-Funktionen nicht“ / Einladungen scheitern nach einem Steam-Update:** Steam hat Funktionen umbenannt oder entfernt. Nach einem Update von RPT Anywhere schauen (Einstellungen → *Updates*). Ziel ist der **stabile** Steam-Client; mit dem Steam-Beta kann es zuerst kaputtgehen. `rpt-anywhere --diagnose` zeigt, welchen Zweig du nutzt.
+- **Einrichtung zeigt „Steam läuft nicht“ / „nicht angemeldet“:** Steam starten und anmelden, dann **Neu verbinden**. Bei einem eigenen Speicherort `RPTA_STEAMCLIENT=/pfad/zu/steamclient.so` setzen.
 - **Gast sieht „Bitte warten“ oder „Host ist beschäftigt“:** Steam zeigt Gästen das Spiel nur, solange es bei dir im Vordergrund ist, und pausiert ihre Eingaben, während das Steam-Overlay offen ist. Spiel anklicken bzw. Overlay mit Shift+Tab schließen.
-- **Nach dem Klick auf ein Nicht-Steam-Spiel passiert nichts:** Nach dem Anlegen der Verknüpfung Steam einmal neu starten. Im Reiter *Logs* → *Agent (von Steam gestartet)* steht, was Steam tatsächlich gestartet hat.
-- **Steam zeigt „RPT Anywhere“ weiter als laufend an:** Ein Prozess der letzten Session lebt noch. Notaus (Einstellungen oder Reiter Logs) oder `rpt-anywhere --reset`.
+- **Nach dem Klick auf ein Nicht-Steam-Spiel passiert nichts:** Im *IPC-Log* auf der Einrichtungsseite steht, ob die temporäre Verknüpfung angelegt wurde; der Reiter *Logs* zeigt die Ausgabe des Spiels.
+- **Steam zeigt ein Spiel weiter als laufend an:** Ein Prozess der letzten Session lebt noch. Notaus (Einstellungen oder Reiter Logs) oder `rpt-anywhere --reset`.
 - **Startdatei nicht gefunden:** `rpt-anywhere --diagnose` zeigt, welche Datei für jedes Spiel erkannt wurde. Im Bearbeiten-Dialog kannst du die Datei immer selbst angeben.
 - **Die Maus des Gasts reagiert träge:** Eingaben überträgt Steam selbst; die Stream-Statistik zeigt meist die Netzwerk-Latenz als Ursache. Am meisten helfen eine Kabelverbindung oder ein Gamepad für den Gast.
 
 ## Grenzen
 
 - Das Spiel braucht **lokalen Mehrspielermodus** – Gäste kommen als (virtuelle) Controller bzw. Maus/Tastatur an, genau wie bei normalem Remote Play Together.
-- **Remote Play Whatever nutzt Steams interne Funktionen.** Ein Steam-Update kann es kaputt machen, bis RPW aktualisiert ist; RPW braucht glibc 2.35+ und X11/XWayland.
-- **Flatpak-Steam** hält seine Dateien in einer Sandbox; RPW und die Verknüpfung laufen am zuverlässigsten mit dem nativen Steam-Paket deiner Distribution.
+- **Steam IPC nutzt Steams interne, undokumentierte Funktionen.** Die Suche über Namen übersteht die meisten Steam-Updates, eine größere Änderung kann es aber kaputt machen, bis RPT Anywhere aktualisiert ist.
+- **Flatpak-Steam** läuft in einer Sandbox; die Verbindung klappt am zuverlässigsten mit dem nativen Steam-Paket deiner Distribution.
 - **Anti-Cheat und DRM-Launcher** (EA App, Ubisoft Connect) können Eingaben der Gäste oder den Start außerhalb ihres Launchers weiterhin verweigern.
 
 ## Weitere Sprache hinzufügen
@@ -124,7 +120,7 @@ Die Ausgabe der Kommandozeile folgt der in der App eingestellten Sprache; mit `R
 
 ## Danke
 
-Steam-Spiele laufen über [Remote Play Whatever](https://github.com/Casual-Gamer8001/RemotePlayWhatever) von Casual-Gamer8001 (Fork von [m4dEngis RemotePlayWhatever](https://github.com/m4dEngi/RemotePlayWhatever), MIT); RPT Anywhere lädt und steuert es, liefert es aber nicht mit. Der Agent, der Spiele in einem von Steam gestarteten Prozess startet, ist inspiriert von [RemotePlayDetached](https://github.com/smaTc/RemotePlayDetached) und [cooplauncher](https://github.com/MBaliver/cooplauncher). Die Formatbeschreibung von [SteamAppInfo](https://github.com/ValveResourceFormat/SteamAppInfo) war sehr hilfreich.
+Die Steam-IPC-Anbindung ist eine Python-Portierung von [Remote Play Whatever](https://github.com/Casual-Gamer8001/RemotePlayWhatever) von Casual-Gamer8001 (Fork von [m4dEngis RemotePlayWhatever](https://github.com/m4dEngi/RemotePlayWhatever), MIT-Lizenz) – Aufbau der Schnittstellen, die Methodensuche über Namen und die Session-Logik stammen daher. Der Agent des alten Donor-Wegs ist inspiriert von [RemotePlayDetached](https://github.com/smaTc/RemotePlayDetached) und [cooplauncher](https://github.com/MBaliver/cooplauncher). Die Formatbeschreibung von [SteamAppInfo](https://github.com/ValveResourceFormat/SteamAppInfo) war sehr hilfreich.
 
 ## Lizenz
 

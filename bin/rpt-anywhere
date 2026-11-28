@@ -17,6 +17,38 @@ APPDIR="$(dirname "$(dirname "$REAL")")"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/rpt-anywhere"
 DONOR="$CACHE/donor"
 
+# --------------------------------------------------------------------------- #
+#  Started by Steam through a temporary non-Steam shortcut (Steam IPC mode)
+# --------------------------------------------------------------------------- #
+if [ "${1:-}" = "--share-placeholder" ]; then
+    # "Share my screen": Steam runs this as the game; it only waits.
+    STOP="$CACHE/share.stop"
+    rm -f "$STOP"
+    end=$(( $(date +%s) + 43200 ))
+    while [ ! -e "$STOP" ] && [ "$(date +%s)" -lt "$end" ]; do sleep 0.5; done
+    rm -f "$STOP"
+    exit 0
+fi
+if [ "${1:-}" = "--probe" ]; then
+    # Steam IPC diagnostics as JSON
+    unset LD_PRELOAD
+    exec python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from rpt_anywhere.steamipc import main; sys.exit(main(["--probe"]))' "$APPDIR"
+fi
+
+if [ "${1:-}" = "--play" ] && [ -n "${2:-}" ]; then
+    # Steam started this as a non-Steam game: keep Steam's environment (overlay
+    # LD_PRELOAD, AppID, Steam Input) for the game and exec it in this process.
+    PYP="$(command -v python3 2>/dev/null)"
+    if [ -z "$PYP" ]; then
+        echo "RPT Anywhere: python3 not found" >&2
+        exit 1
+    fi
+    export RPTA_GAME_LD_PRELOAD="${LD_PRELOAD:-}"
+    export RPTA_GAME_LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
+    unset LD_PRELOAD
+    exec "$PYP" -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from rpt_anywhere.play import main; sys.exit(main(sys.argv[2]))' "$APPDIR" "$2"
+fi
+
 is_donor=0
 for a in "$@"; do [ "$a" = "--donor" ] && is_donor=1; done
 [ -n "${SteamAppId:-}${SteamGameId:-}" ] && [ "$is_donor" = 0 ] && [ $# -eq 0 ] && is_donor=1

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.0] – 2026-11-28
+
+### Changed
+- **Direct Steam IPC instead of Remote Play Whatever and the permanent shortcut.** RPT Anywhere now talks to the running Steam client itself – a Python port of [Remote Play Whatever](https://github.com/Casual-Gamer8001/RemotePlayWhatever)'s Steam connection (MIT): it loads Steam's `steamclient.so`, gets `IClientEngine` → `IClientRemoteClientManager` and finds the methods **by name** (`BCreateRemotePlayGroup`, `BCreateRemotePlayInviteAndSession`, `SetPerUser{Keyboard,Mouse,Controller}InputEnabled`, `DisbandRemotePlayTogetherGroup`, …). Nothing is downloaded any more.
+- **Games outside Steam and screen sharing use a temporary shortcut** (`IClientShortcuts::AddTemporaryShortcut`), like RPW: Steam starts `rpt-anywhere --play …`, which replaces itself with the game in the same process (Steam's overlay and environment stay). The shortcut is removed when the game ends. The permanent "RPT Anywhere" shortcut of 0.5.0 is removed automatically.
+- The Setup page is now **Steam IPC**: steamclient.so in use, signed-in account, number of Remote Play functions found, **Reconnect** button and an **IPC log** of every call to Steam.
+
+### Added
+- **Built-in updater:** checks GitHub for a new release at start (can be switched off) or on request (Settings → *Updates*), verifies the SHA-256 checksum, runs the release's `install.sh` and restarts the app. A button in the sidebar shows when an update is available.
+- `rpt-anywhere --probe`: Steam IPC diagnostics as JSON.
+
+### Removed
+- Download and update of the Remote Play Whatever AppImage, and creating the permanent Steam shortcut.
+
 ## [0.5.0] – 2026-11-28
 
 ### Added

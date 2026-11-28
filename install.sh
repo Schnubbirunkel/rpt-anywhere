@@ -52,8 +52,6 @@ command -v update-desktop-database >/dev/null && update-desktop-database "$APPS"
 say "Done!"
 echo
 echo "  Start:  rpt-anywhere   (or from your application menu)"
-echo "  Launch option for your donor game in Steam:"
-echo
-echo "      \"$BIN/rpt-anywhere\" --donor # %command%"
+echo "  Steam must be running – RPT Anywhere connects to it directly (Steam IPC)."
 echo
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "  Note: $BIN is not in your PATH.";; esac

@@ -70,8 +70,10 @@ class Config:
     only_rpt_hint_dismissed: bool = False
     auto_open_rpt_overlay: bool = False
     language: str = "en"
-    use_rpw: bool = True              # Steam games: start via Steam + Remote Play Whatever (no donor)
-    rpw_path: str = ""                # RemotePlayWhatever AppImage (empty: auto-detect)
+    use_rpw: bool = True              # Steam IPC: direct connection to the Steam client (no donor)
+    rpw_path: str = ""                # unused since 0.6.0 (kept so old configs load)
+    check_updates: bool = True        # look for a new release on GitHub at start
+    skip_version: str = ""            # release the user chose to skip
     games: list[Game] = field(default_factory=list)
     steam_overrides: dict = field(default_factory=dict)   # appid(str) -> Game dict overrides
 

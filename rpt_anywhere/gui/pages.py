@@ -1,20 +1,20 @@
 """Library, setup and settings pages + the right-hand session panel."""
 from __future__ import annotations
 
+import html
 import os
 import shutil
 import subprocess
-import time
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import (QMessageBox, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (QMessageBox, QPlainTextEdit, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
+from .. import __version__
 from .. import config as cfgmod
-from .. import rpw as rpwmod
 from ..log import log
 from ..steam_lib import Steam, libsteam_api_score
 from . import style as S
@@ -381,7 +381,7 @@ class SetupPage(QWidget):
     changed = Signal()
     toast = Signal(str, str)
     test_donor = Signal()
-    rpw_changed = Signal()          # new/updated AppImage: restart the engine
+    rpw_changed = Signal()          # reconnect Steam IPC
 
     def __init__(self, cfg: cfgmod.Config, steam: Steam, parent=None):
         super().__init__(parent)
@@ -393,47 +393,32 @@ class SetupPage(QWidget):
         v.setSpacing(16)
         v.addWidget(label(_('Einrichtung'), "H1"))
         v.addWidget(label(
-            _('<b>Steam-Spiele</b> startet Steam ganz normal – mit Kopierschutz, Mods und Startoptionen. Die Remote-Play-Together-Session für das laufende Spiel eröffnet <b>Remote Play Whatever</b> im Hintergrund, auch für Spiele, die es offiziell nicht unterstützen. <b>Spiele außerhalb von Steam</b> und die <b>Bildschirmfreigabe</b> startet Steam über eine eigene Nicht-Steam-Verknüpfung (Teil B) – ein Donor-Spiel ist nicht mehr nötig.'), "Muted", wrap=True))
+            _('RPT Anywhere spricht <b>direkt mit dem laufenden Steam-Client</b> (Steam IPC): Es lädt Steams eigene <code>steamclient.so</code> und ruft dieselben internen Funktionen auf, die Steam für Remote Play Together benutzt – für jedes Spiel. <b>Steam-Spiele</b> startet Steam ganz normal. <b>Spiele außerhalb von Steam</b> und die <b>Bildschirmfreigabe</b> startet Steam über eine <b>temporäre</b> Nicht-Steam-Verknüpfung, die nach dem Spielen wieder verschwindet. Nichts muss heruntergeladen oder in Steam angelegt werden.'), "Muted", wrap=True))
 
-        # ---- RPW
+        # ---- Steam IPC
         ca, va = card()
-        va.addWidget(label(_('A · Remote Play Whatever (für Steam-Spiele)'), "H2"))
-        va.addWidget(label(_('Ein freies Open-Source-Werkzeug (MIT), das über Steams eigene interne Funktionen eine Remote-Play-Together-Session für das laufende Spiel eröffnet. Die App lädt es herunter und steuert es im Hintergrund. Nach Steam-Updates hier aktualisieren.'), "Small", wrap=True))
-        self.rpw_state = label("", "Small", wrap=True)
-        self.rpw_state.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        va.addWidget(self.rpw_state)
+        va.addWidget(label(_('Steam IPC'), "H2"))
+        va.addWidget(label(_('Steam muss laufen und angemeldet sein. Nach einem Steam-Update sucht RPT Anywhere die Funktionen automatisch neu – über ihre Namen, nicht über feste Positionen.'), "Small", wrap=True))
+        self.ipc_state = label("", "Small", wrap=True)
+        self.ipc_state.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        va.addWidget(self.ipc_state)
         ra = QHBoxLayout()
-        self.rpw_dl = QPushButton(_('Herunterladen'))
-        self.rpw_dl.setObjectName("Primary")
-        self.rpw_dl.clicked.connect(self._rpw_download)
-        rpick = QPushButton(_('Datei wählen …'))
-        rpick.clicked.connect(self._rpw_pick)
-        rweb = QPushButton(_('Projektseite'))
-        rweb.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(rpwmod.HOMEPAGE)))
-        ra.addWidget(self.rpw_dl)
-        ra.addWidget(rpick)
-        ra.addWidget(rweb)
+        self.ipc_btn = QPushButton(_('Neu verbinden'))
+        self.ipc_btn.setObjectName("Primary")
+        self.ipc_btn.clicked.connect(self.rpw_changed)
+        ra.addWidget(self.ipc_btn)
         ra.addStretch(1)
         va.addLayout(ra)
+        va.addWidget(label(_('IPC-Log'), "Small"))
+        self.ipc_log = QPlainTextEdit()
+        self.ipc_log.setObjectName("Mono")
+        self.ipc_log.setReadOnly(True)
+        self.ipc_log.setFixedHeight(170)
+        self.ipc_log.setLineWrapMode(QPlainTextEdit.NoWrap)
+        va.addWidget(self.ipc_log)
         v.addWidget(ca)
-        self._dl = None
 
-        # ---- own shortcut (external games + screen sharing)
-        cb, vb = card()
-        vb.addWidget(label(_('B · Spiele außerhalb von Steam und Bildschirm teilen'), "H2"))
-        vb.addWidget(label(_('Wie bei Remote Play Whatever startet Steam diese Spiele als Nicht-Steam-Spiel: über die Verknüpfung <b>»RPT Anywhere«</b>, die hier einmalig in Steam angelegt wird. Steam startet dann diese App, und sie startet dein Spiel – mit Overlay, als echtes von Steam gestartetes Spiel. Läuft darüber kein Spiel, teilt Steam deinen ganzen Bildschirm (»Bildschirm teilen«, z. B. für Spiele aus anderen Launchern). Steam wird zum Anlegen kurz beendet; deine anderen Verknüpfungen bleiben unverändert, vorher wird eine Sicherung angelegt.'), "Small", wrap=True))
-        self.sc_state = label("", "Small", wrap=True)
-        vb.addWidget(self.sc_state)
-        rb = QHBoxLayout()
-        self.sc_btn = QPushButton(_('Verknüpfung in Steam anlegen'))
-        self.sc_btn.setObjectName("Primary")
-        self.sc_btn.clicked.connect(self._create_shortcut)
-        rb.addWidget(self.sc_btn)
-        rb.addStretch(1)
-        vb.addLayout(rb)
-        v.addWidget(cb)
-
-        # ---- old way: donor game (only with Remote Play Whatever switched off)
+        # ---- old way: donor game (only with Steam IPC switched off)
         self.legacy = QWidget()
         v_outer = v
         v = QVBoxLayout(self.legacy)
@@ -441,7 +426,7 @@ class SetupPage(QWidget):
         v.setSpacing(16)
         v_outer.addWidget(self.legacy)
         v.addWidget(label(_('Donor-Spiel (alter Weg)'), "H2"))
-        v.addWidget(label(_('Remote Play Whatever ist in den Einstellungen ausgeschaltet. Dann laufen alle Spiele über ein installiertes Steam-Spiel mit Remote-Play-Together-Unterstützung als <b>Donor</b>: Steam startet statt des Spiels diese App, und alles, was du von hier startest, streamt Steam als dieses Spiel. Am Donor-Spiel selbst wird nichts verändert, nur seine Startoptionen.'), "Small", wrap=True))
+        v.addWidget(label(_('Steam IPC ist in den Einstellungen ausgeschaltet. Dann laufen alle Spiele über ein installiertes Steam-Spiel mit Remote-Play-Together-Unterstützung als <b>Donor</b>: Steam startet statt des Spiels diese App, und alles, was du von hier startest, streamt Steam als dieses Spiel. Am Donor-Spiel selbst wird nichts verändert, nur seine Startoptionen.'), "Small", wrap=True))
 
         # ---- step 1
         c1, v1 = card()
@@ -581,14 +566,6 @@ class SetupPage(QWidget):
         cfg = self.cfg
         self._refresh_rpw()
         self.legacy.setVisible(not cfg.use_rpw)
-        sc = self.steam.own_shortcut() if self.steam.ok else None
-        if sc:
-            self.sc_state.setText(_("<span style='color:{OK}'>✓ Verknüpfung »{name}« ist in Steam angelegt.</span>").format(OK=S.OK, name=sc.name))
-        elif getattr(self, "_sc_busy", False):
-            pass
-        else:
-            self.sc_state.setText(_('Noch nicht angelegt.'))
-        self.sc_btn.setVisible(not sc)
         self.opts.setText(donor_launch_options())
         if cfg.donor_appid:
             self.donor_sel.setText(_('Gewählt: <b>{donor_name}</b> (AppID {donor_appid})').format(donor_name=cfg.donor_name, donor_appid=cfg.donor_appid))
@@ -616,119 +593,30 @@ class SetupPage(QWidget):
             self.lib_state.setText(_('Noch keine libsteam_api.so gewählt.'))
 
     def _refresh_rpw(self):
-        path = rpwmod.find_appimage(self.cfg.rpw_path)
         rpw = getattr(self, "rpw", None)
-        if self._dl:
-            return
-        if not path:
-            self.rpw_state.setText(_('Noch nicht vorhanden – klick auf »Herunterladen« (von GitHub).'))
-            self.rpw_dl.setText(_('Herunterladen'))
-            return
-        rel = rpwmod.installed_release() if path == rpwmod.managed_path() else {}
-        ver = f" ({rel.get('tag')})" if rel.get("tag") else ""
         if not self.cfg.use_rpw:
-            st = _("<span style='color:{WARN}'>In den Einstellungen ausgeschaltet.</span>").format(WARN=S.WARN)
+            self.ipc_state.setText(_("<span style='color:{WARN}'>In den Einstellungen ausgeschaltet – es gilt der alte Donor-Weg.</span>").format(WARN=S.WARN))
         elif rpw and rpw.is_ready:
-            st = _("<span style='color:{OK}'>✓ Verbunden mit Steam als {me}.</span>").format(OK=S.OK, me=rpw.me)
+            i = rpw.info
+            tmp = (_('ja') if i.get("temporary") else
+                   _("<span style='color:{WARN}'>nein – Spiele außerhalb von Steam und Bildschirm teilen gehen nicht</span>").format(WARN=S.WARN))
+            self.ipc_state.setText(
+                _("<span style='color:{OK}'>✓ Verbunden</span> als <b>{me}</b>").format(OK=S.OK, me=html.escape(rpw.me))
+                + "<br>" + _('steamclient.so: {path}').format(path=html.escape(_short(i.get("lib", "")) or "?"))
+                + "<br>" + _('Remote-Play-Funktionen gefunden: {n}').format(n=i.get("methods", "?"))
+                + "<br>" + _('Temporäre Verknüpfungen: {v}').format(v=tmp))
         elif rpw and rpw.last_error:
-            st = _("<span style='color:{ERR}'>Fehler:</span> {err}").format(ERR=S.ERR, err=rpw.last_error)
+            self.ipc_state.setText(_("<span style='color:{ERR}'>Fehler:</span> {err}").format(ERR=S.ERR, err=html.escape(rpw.last_error)))
         else:
-            st = _('Wartet auf Steam …')
-        self.rpw_state.setText(f"{_short(path)}{ver}<br>{st}")
-        self.rpw_dl.setText(_('Aktualisieren') if path == rpwmod.managed_path() else _('Eigene Kopie herunterladen'))
-
-    def _create_shortcut(self):
-        if QMessageBox.question(self, _('Verknüpfung anlegen'), _('Steam wird dafür kurz beendet und danach wieder gestartet. Fortfahren?')) != QMessageBox.Yes:
-            return
-        self._sc_busy = True
-        self.sc_btn.setEnabled(False)
-        if self.steam.is_running():
-            self.sc_state.setText(_('Beende Steam …'))
-            try:
-                subprocess.Popen(["steam", "-shutdown"], stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, start_new_session=True)
-            except OSError:
-                pass
-        self._sc_wait = 0
-        QTimer.singleShot(1000, self._create_shortcut_step)
-
-    def _create_shortcut_step(self):
-        if self.steam.is_running():
-            self._sc_wait += 1
-            if self._sc_wait < 60:
-                QTimer.singleShot(1000, self._create_shortcut_step)
-                return
-            self._sc_busy = False
-            self.sc_btn.setEnabled(True)
-            self.toast.emit(_('Steam hat sich nicht beendet – bitte Steam schließen und erneut versuchen.'), "err")
-            self.refresh_state()
-            return
-        time.sleep(1.0)        # let Steam finish writing its files
-        try:
-            appid = self.steam.add_own_shortcut(launcher_path())
-        except Exception as e:
-            self._sc_busy = False
-            self.sc_btn.setEnabled(True)
-            self.toast.emit(_('Verknüpfung konnte nicht angelegt werden: {e}').format(e=e), "err")
-            self.refresh_state()
-            return
-        log.info(_('Steam-Verknüpfung »RPT Anywhere« angelegt (AppID %s)'), appid)
-        self.sc_state.setText(_('Starte Steam …'))
-        try:
-            self.steam.open_url("steam://open/library")
-        except Exception:
-            pass
-        self._sc_busy = False
-        self.sc_btn.setEnabled(True)
-        self.toast.emit(_('Verknüpfung »RPT Anywhere« angelegt ✓'), "ok")
-        self.changed.emit()
-        self.refresh_state()
-
-    def _rpw_download(self):
-        if self._dl:
-            return
-        self._dl = rpwmod.Downloader(self)
-        self.rpw_dl.setEnabled(False)
-        self.rpw_state.setText(_('Lade herunter …'))
-
-        def prog(done, total):
-            self.rpw_state.setText(_('Lade herunter … {mb:.1f} MB').format(mb=done / 1e6) +
-                                   (f" / {total / 1e6:.1f} MB" if total else ""))
-
-        def ok(path):
-            self._dl = None
-            self.rpw_dl.setEnabled(True)
-            if self.cfg.rpw_path and Path(self.cfg.rpw_path) != Path(path):
-                self.cfg.rpw_path = ""
-                self.cfg.save()
-            self.toast.emit(_('Remote Play Whatever installiert ✓'), "ok")
-            self.rpw_changed.emit()
-            self.refresh_state()
-
-        def fail(err):
-            self._dl = None
-            self.rpw_dl.setEnabled(True)
-            self.toast.emit(_('Download fehlgeschlagen: {err}').format(err=err), "err")
-            self.refresh_state()
-        self._dl.progress.connect(prog)
-        self._dl.finished_ok.connect(ok)
-        self._dl.failed.connect(fail)
-        self._dl.start()
-
-    def _rpw_pick(self):
-        f, _sel = QFileDialog.getOpenFileName(self, _('RemotePlayWhatever-AppImage wählen'),
-                                              str(Path.home()), "AppImage (*.AppImage);;* (*)")
-        if not f:
-            return
-        p = Path(f)
-        try:
-            p.chmod(p.stat().st_mode | 0o111)
-        except OSError:
-            pass
-        self.cfg.rpw_path = str(p)
-        self.cfg.save()
-        self.rpw_changed.emit()
-        self.refresh_state()
+            self.ipc_state.setText(_('Verbinde mit Steam …'))
+        if rpw:
+            text = "\n".join(rpw.history)
+            if text != self.ipc_log.toPlainText():
+                bar = self.ipc_log.verticalScrollBar()
+                at_end = bar.value() >= bar.maximum() - 4
+                self.ipc_log.setPlainText(text)
+                if at_end:
+                    bar.setValue(bar.maximum())
 
     # -------------------------------------------------------------- actions
     def _copy(self):
@@ -782,6 +670,7 @@ class SettingsPage(QWidget):
     changed = Signal()
     reset = Signal()
     restart = Signal()
+    update_found = Signal(dict)
 
     def __init__(self, cfg: cfgmod.Config, steam: Steam, parent=None):
         super().__init__(parent)
@@ -803,14 +692,41 @@ class SettingsPage(QWidget):
         cv.addWidget(self.lang)
         v.addWidget(c)
 
+        # ---- updates
+        from .. import updater
+        self._upd = updater
+        self._rel: dict = {}
+        self._uthread = None
+        self.upd_card, cv = card()
+        cv.addWidget(label(_('Updates'), "H2"))
+        self.upd_state = label(_('Installiert: Version {v}').format(v=__version__), "Small", wrap=True)
+        self.upd_state.setOpenExternalLinks(True)
+        cv.addWidget(self.upd_state)
+        r = QHBoxLayout()
+        self.upd_check = QPushButton(_('Nach Updates suchen'))
+        self.upd_check.clicked.connect(lambda: self.check_updates(silent=False))
+        self.upd_install = QPushButton(_('Jetzt installieren'))
+        self.upd_install.setObjectName("Primary")
+        self.upd_install.clicked.connect(self._install_update)
+        self.upd_install.hide()
+        r.addWidget(self.upd_install)
+        r.addWidget(self.upd_check)
+        r.addStretch(1)
+        cv.addLayout(r)
+        self.upd_auto = QCheckBox(_('Beim Start automatisch nach Updates suchen'))
+        self.upd_auto.setChecked(cfg.check_updates)
+        self.upd_auto.toggled.connect(self._save)
+        cv.addWidget(self.upd_auto)
+        v.addWidget(self.upd_card)
+
         c, cv = card()
         cv.addWidget(label(_('Bibliothek'), "H2"))
         self.show_steam = QCheckBox(_('Installierte Steam-Spiele in der Bibliothek anzeigen'))
         self.show_steam.setChecked(cfg.show_steam_games)
         self.show_steam.toggled.connect(self._save)
         cv.addWidget(self.show_steam)
-        self.use_rpw = QCheckBox(_('Steam-Spiele direkt über Steam starten (Remote Play Whatever, empfohlen)'))
-        self.use_rpw.setToolTip(_('Aus: auch Steam-Spiele laufen über das Donor-Spiel (alter Weg).'))
+        self.use_rpw = QCheckBox(_('Direkt mit Steam verbinden (Steam IPC, empfohlen)'))
+        self.use_rpw.setToolTip(_('Aus: alle Spiele laufen über ein Donor-Spiel (alter Weg).'))
         self.use_rpw.setChecked(cfg.use_rpw)
         self.use_rpw.toggled.connect(self._save)
         cv.addWidget(self.use_rpw)
@@ -836,10 +752,10 @@ class SettingsPage(QWidget):
         cv.addWidget(label(_('Steam'), "H2"))
         cv.addWidget(label(_('Steam-Ordner (leer = automatisch)'), "Small"))
         self.root = QLineEdit(cfg.steam_root)
-        self.root.setPlaceholderText(str(steam.root) if steam.root else _('nicht gefunden'))
+        self.root.setPlaceholderText(_short(str(steam.root)) if steam.root else _('nicht gefunden'))
         self.root.editingFinished.connect(self._save)
         cv.addWidget(self.root)
-        info = _("Erkannt: {root}").format(root=steam.root) if steam.ok else _('Keine Steam-Installation gefunden.')
+        info = _("Erkannt: {root}").format(root=_short(str(steam.root))) if steam.ok else _('Keine Steam-Installation gefunden.')
         if steam.is_flatpak:
             info += (_('\n⚠ Flatpak-Steam: Die App läuft dann in Steams Sandbox. Am zuverlässigsten ist das Steam-Paket deiner Distribution.'))
         cv.addWidget(label(info, "Small", wrap=True))
@@ -873,12 +789,85 @@ class SettingsPage(QWidget):
         c, cv = card()
         cv.addWidget(label(f"{cfgmod.APP_NAME}", "H2"))
         cv.addWidget(label(
-            _('Inspiriert von RemotePlayDetached, cooplauncher und RemotePlayWhatever. Nutzt ausschließlich offizielle Steamworks-Schnittstellen und Steams Startoptionen – keine Eingriffe in den Steam-Client.'), "Small", wrap=True))
+            _('Inspiriert von RemotePlayDetached, cooplauncher und RemotePlayWhatever. Die Steam-IPC-Anbindung ist eine Python-Portierung von RemotePlayWhatever (MIT-Lizenz): Sie ruft Steams interne Remote-Play-Funktionen im laufenden Client auf – an Steam selbst und an Spielen wird nichts verändert.'), "Small", wrap=True))
         v.addWidget(c)
         v.addStretch(1)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(scroll(inner))
+
+    # -------------------------------------------------------------- updates
+    def focus_update(self):
+        self.upd_card.setFocus()
+        self.upd_install.setFocus()
+
+    def check_updates(self, silent: bool = False):
+        if self._uthread and self._uthread.isRunning():
+            return
+        self.upd_check.setEnabled(False)
+        if not silent:
+            self.upd_state.setText(_('Suche nach Updates …'))
+        t = self._upd.CheckThread(self)
+
+        def found(rel):
+            self._rel = rel
+            self.upd_check.setEnabled(True)
+            notes = html.escape(rel.get("notes", "").strip())[:1200].replace("\n", "<br>")
+            if self._upd.can_self_update():
+                self.upd_state.setText(_('<b>Version {v} ist verfügbar</b> (installiert: {cur}).').format(v=rel["version"], cur=__version__)
+                                       + (f"<br><br><span style='color:{S.MUTED}'>{notes}</span>" if notes else ""))
+                self.upd_install.show()
+            else:
+                self.upd_state.setText(_('<b>Version {v} ist verfügbar</b> (installiert: {cur}). Diese Kopie wurde nicht über install.sh installiert – bitte selbst aktualisieren: <a href="{url}">Release-Seite</a>').format(v=rel["version"], cur=__version__, url=rel["url"]))
+            self.update_found.emit(rel)
+
+        def current(v):
+            self.upd_check.setEnabled(True)
+            self.upd_install.hide()
+            self.upd_state.setText(_('✓ Du hast die neueste Version ({v}).').format(v=__version__))
+
+        def failed(err):
+            self.upd_check.setEnabled(True)
+            log.info(_('Update-Suche fehlgeschlagen: %s'), err)
+            self.upd_state.setText(_('Installiert: Version {v}').format(v=__version__) if silent
+                                   else _('Update-Suche fehlgeschlagen: {err}').format(err=html.escape(err)))
+        t.found.connect(found)
+        t.current.connect(current)
+        t.failed.connect(failed)
+        self._uthread = t
+        t.start()
+
+    def _install_update(self):
+        rel = self._rel
+        if not rel:
+            return
+        if QMessageBox.question(self, _('Update installieren'),
+                                _('RPT Anywhere {v} herunterladen und installieren? Die App startet danach neu; eine laufende Remote-Play-Session bleibt bestehen.').format(v=rel["version"])) != QMessageBox.Yes:
+            return
+        self.upd_install.setEnabled(False)
+        self.upd_check.setEnabled(False)
+        self.upd_state.setText(_('Lade herunter …'))
+        t = self._upd.InstallThread(rel, self)
+
+        def prog(done, total):
+            self.upd_state.setText(_('Lade herunter … {mb:.1f} MB').format(mb=done / 1e6)
+                                   + (f" / {total / 1e6:.1f} MB" if total else ""))
+
+        def done():
+            log.info(_('Update auf %s installiert'), rel["version"])
+            self.upd_state.setText(_('✓ Version {v} installiert – starte neu …').format(v=rel["version"]))
+            QTimer.singleShot(800, self.restart.emit)
+
+        def failed(err):
+            log.error(_('Update fehlgeschlagen: %s'), err)
+            self.upd_install.setEnabled(True)
+            self.upd_check.setEnabled(True)
+            self.upd_state.setText(_("<span style='color:{ERR}'>Update fehlgeschlagen:</span> {err}").format(ERR=S.ERR, err=html.escape(err)))
+        t.progress.connect(prog)
+        t.done.connect(done)
+        t.failed.connect(failed)
+        self._uthread = t
+        t.start()
 
     def _lang_changed(self, *_args):
         code = self.lang.currentData()
@@ -886,7 +875,6 @@ class SettingsPage(QWidget):
             return
         self.cfg.language = code
         self.cfg.save()
-        from PySide6.QtWidgets import QMessageBox
         from ..i18n import set_language
         set_language(code)   # so the question below already appears in the new language
         if QMessageBox.question(self, "Language / Sprache",
@@ -899,6 +887,7 @@ class SettingsPage(QWidget):
         old_rpw = self.cfg.use_rpw
         self.cfg.show_steam_games = self.show_steam.isChecked()
         self.cfg.use_rpw = self.use_rpw.isChecked()
+        self.cfg.check_updates = self.upd_auto.isChecked()
         self.cfg.auto_open_rpt_overlay = self.auto_overlay.isChecked()
         self.cfg.default_proton = self.proton.currentData() or ""
         self.cfg.steam_root = self.root.text().strip()

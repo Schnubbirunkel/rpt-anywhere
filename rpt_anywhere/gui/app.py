@@ -69,9 +69,9 @@ class MainWindow(QMainWindow):
         self.covers.loaded.connect(self._cover_loaded)
         self.cover_keys: dict[str, list[str]] = {}
         self._waiting_since = 0.0
-        # Remote Play Whatever: Steam games run through Steam itself, no donor
+        # Steam IPC: direct connection to the Steam client, no donor game
         self.rpw = rpwmod.RPW(self)
-        self.rpw_path = rpwmod.find_appimage(self.cfg.rpw_path)
+        self.ext_game: dict | None = None        # non-Steam game started through a temporary shortcut
         self.steam_game: dict | None = None      # {"gid","appid","name","started"}
         self._steam_game_alive = 0.0
         self._guest_sig = None
@@ -142,9 +142,17 @@ class MainWindow(QMainWindow):
         self.start_rpw()
         self._refresh_status()
         self._poll_donor()
-        if not self.rpw_path or (self.cfg.use_rpw and not self.donor_target()) \
-                or (not self.cfg.use_rpw and not self.cfg.donor_appid):
+        if not self.cfg.use_rpw and not self.cfg.donor_appid:
             QTimer.singleShot(300, lambda: self.go(1))
+        self.settings.update_found.connect(self._update_found)
+        if self.cfg.check_updates:
+            QTimer.singleShot(4000, lambda: self.settings.check_updates(silent=True))
+
+    def _update_found(self, rel: dict):
+        self.update_btn.setText(_('⬆ Update auf {v}').format(v=rel["version"]))
+        self.update_btn.show()
+        if rel["version"] != self.cfg.skip_version:
+            self.toast(_('RPT Anywhere {v} ist verfügbar – unter Einstellungen installieren.').format(v=rel["version"]), "info")
 
     # ================================================================ layout
     def _build_sidebar(self) -> QWidget:
@@ -210,6 +218,11 @@ class MainWindow(QMainWindow):
         ver.setToolTip(f"{cfgmod.APP_NAME} {__version__}\n{Path(__file__).resolve().parents[2]}")
         ver.setStyleSheet(f"color:{S.MUTED}; font-size:11px; padding:8px 4px 0 4px;")
         v.addWidget(ver)
+        self.update_btn = QPushButton("")
+        self.update_btn.setObjectName("Primary")
+        self.update_btn.hide()
+        self.update_btn.clicked.connect(lambda: (self.go(2), self.settings.focus_update()))
+        v.addWidget(self.update_btn)
         return side
 
     def go(self, i: int):
@@ -437,35 +450,47 @@ class MainWindow(QMainWindow):
     def agent(self) -> dict | None:
         return self._agent_state if self.donor_mode == "agent" else None
 
-    # ---------------------------------------------------------------- RPW
+    # ---------------------------------------------------------------- Steam IPC
     def rpw_wanted(self) -> bool:
-        return bool(self.cfg.use_rpw and self.rpw_path)
+        """Steam IPC (direct connection to the Steam client) is in use."""
+        return bool(self.cfg.use_rpw)
 
     def start_rpw(self):
-        self.rpw_path = rpwmod.find_appimage(self.cfg.rpw_path)
         if self.rpw_wanted():
-            self.rpw.start(self.rpw_path)
+            self.rpw.start()
         elif self.rpw.running:
             self.rpw.stop()
 
     def _restart_rpw(self):
-        self.rpw.stop()
-        self.start_rpw()
+        if self.rpw_wanted():
+            self.rpw.restart()
+        else:
+            self.rpw.stop()
         self._refresh_status()
 
     def via_steam(self, g: Game) -> bool:
-        """Steam games start through Steam itself (with RPW) unless an own program was set."""
+        """Steam games start through Steam itself (with Steam IPC) unless an own program was set."""
         return bool(self.rpw_wanted() and g.runner == "steam" and g.steam_appid and not g.exe)
 
     def _rpw_ready(self, m: dict):
         self.user_label.setText(_('Angemeldet als {v0}').format(v0=m.get("name", "")))
+        # the permanent shortcut of version 0.5.0 isn't needed any more
+        sc = self.steam.own_shortcut() if self.steam.ok else None
+        if sc and m.get("temporary"):
+            self.rpw.remove_shortcut(sc.appid)
+            log.info(_('Alte Steam-Verknüpfung »%s« (AppID %s) entfernt'), sc.name, sc.appid)
         self._refresh_status()
 
     def _rpw_error(self, m: dict):
         if m.get("command") in ("link", "invite") and m.get("error") == "no-game":
             self.toast(_('Starte zuerst ein Spiel über Steam bzw. die Bibliothek.'), "warn")
         elif m.get("error") == "methods-missing":
-            self.toast(_('Remote Play Whatever passt nicht zu dieser Steam-Version – unter Einrichtung aktualisieren.'), "err")
+            self.toast(_('Steam IPC findet Steams Remote-Play-Funktionen nicht – Steam hat sie geändert. Unter Einstellungen nach einem Update schauen.'), "err")
+        elif m.get("command") == "play":
+            self.ext_game = None
+            self.library.set_running(None)
+            self.panel.set_now(None)
+            self.toast(m.get("message", ""), "err")
         elif m.get("message"):
             self.toast(m["message"], "err")
         self._refresh_status()
@@ -552,7 +577,7 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self.toast(str(e), "err")
             return
-        log.info(_('Starte %s (%s) direkt über Steam – Remote Play über Remote Play Whatever'), g.name, g.steam_appid)
+        log.info(_('Starte %s (%s) direkt über Steam – Remote Play über Steam IPC'), g.name, g.steam_appid)
         self.steam_game = {"gid": g.id, "appid": int(g.steam_appid), "name": g.name, "started": time.time()}
         self._steam_game_alive = time.time()
         self.cfg.touch(g)
@@ -562,9 +587,76 @@ class MainWindow(QMainWindow):
         self._launched_at = time.time()
         self.toast(_('Steam startet »{name}« – lade dann Freunde ein.').format(name=g.name), "ok")
 
+    def _launch_via_shortcut(self, g: Game, _tries: int = 0):
+        """Like RPW's "Play a program that isn't in Steam": Steam starts the game as a
+        temporary non-Steam shortcut (``rpt-anywhere --play TOKEN``)."""
+        from ..play import write_request
+        from .pages import launcher_path
+        if not self.rpw.is_ready and self.rpw.running and _tries < 30:
+            # still connecting (e.g. right after start with --run)
+            QTimer.singleShot(500, lambda: self._launch_via_shortcut(g, _tries + 1))
+            return
+        if self.game_is_running():
+            r = QMessageBox.question(self, _('Spiel läuft'),
+                                     _('»{v0}« läuft noch.\nBeenden und »{name}« starten?').format(v0=self.running_name(), name=g.name))
+            if r != QMessageBox.Yes:
+                return
+            self.stop_game()
+        if self.donor_mode:
+            self.stop_session()
+        if not self.rpw.is_ready:
+            self.toast(_('Noch nicht mit Steam verbunden – läuft Steam? Details unter Einrichtung.'), "warn")
+            return
+        if not self.rpw.info.get("temporary"):
+            self.toast(_('Diese Steam-Version erlaubt keine temporären Verknüpfungen – Spiele außerhalb von Steam gehen nur über den alten Donor-Weg (Einstellungen).'), "err")
+            return
+        try:
+            p = plan(g, self.steam, self.cfg.default_proton, donor=None, container=False)
+        except LaunchError as e:
+            log.error(_('Start von %s fehlgeschlagen: %s'), g.name, e)
+            QMessageBox.warning(self, _('Start fehlgeschlagen'), str(e))
+            return
+        logfile = self._log_path(g)
+        logfile.parent.mkdir(parents=True, exist_ok=True)
+        with open(logfile, "w") as fh:
+            fh.write(f"# {time.ctime()}\n# {g.name}\n\n")
+        token = write_request(g, str(logfile))
+        self.rpw.play(g.name, launcher_path(), str(Path.home()), f"--play {token}")
+        log.info(_('Starte %s über eine temporäre Steam-Verknüpfung: %s'), g.name, " ".join(p.argv))
+        self.ext_game = {"gid": g.id, "name": g.name, "token": token, "started": time.time()}
+        self.cfg.touch(g)
+        self.library.set_running(g.id)
+        self._now_summary = p.summary + (f"\n⚠ {p.note}" if p.note else "")
+        self.panel.set_now(g.name, self._now_summary)
+        self._launched_at = time.time()
+        self.toast(_('Steam startet »{name}« – lade dann Freunde ein.').format(name=g.name), "ok")
+
+    def _ext_pid(self) -> int:
+        from ..play import pid_path
+        try:
+            return int(pid_path(self.ext_game["token"]).read_text())
+        except (OSError, ValueError, TypeError, KeyError):
+            return 0
+
+    def _ext_alive(self) -> bool:
+        if not self.ext_game:
+            return False
+        pid = self._ext_pid()
+        if pid:
+            return os.path.exists(f"/proc/{pid}")
+        return time.time() - self.ext_game["started"] < 60      # Steam is still starting it
+
+    def stop_share(self):
+        self.rpw.unshare()
+        self.rpw.end_session()
+        self.toast(_('Bildschirmfreigabe beendet.'), "info")
+
     def launch(self, g: Game):
         if self.via_steam(g):
             self._launch_via_steam(g)
+            return
+        if self.rpw_wanted():
+            self._launch_via_shortcut(g)
             return
         if not self.donor_mode:
             if not self.donor_target():
@@ -637,6 +729,8 @@ class MainWindow(QMainWindow):
     def game_is_running(self) -> bool:
         if self.steam_game and self._steam_game_alive and time.time() - self._steam_game_alive < 5:
             return True
+        if self._ext_alive():
+            return True
         if self.host_game and self.host_game.running:
             return True
         st = self.agent
@@ -645,12 +739,20 @@ class MainWindow(QMainWindow):
     def running_name(self) -> str:
         if self.steam_game and self.game_is_running():
             return self.steam_game["name"]
+        if self._ext_alive():
+            return self.ext_game["name"]
         if self.host_game and self.host_game.running:
             return self.host_game.game.name
         st = self.agent
         return (st.get("running") or {}).get("name", "") if st else ""
 
     def stop_game(self):
+        if self.ext_game:
+            import threading
+            pid = self._ext_pid()
+            if pid:
+                log.info(_('Beende %s (pid %s)'), self.ext_game["name"], pid)
+                threading.Thread(target=self.steam.stop_tree, args=(pid,), daemon=True).start()
         if self.steam_game:
             import threading
             appid = self.steam_game["appid"]
@@ -662,25 +764,32 @@ class MainWindow(QMainWindow):
             self.link.send("stop_game")
 
     def donor_target(self) -> tuple[str, str] | None:
-        """(steam:// URL, name) that makes Steam start the agent: RPT Anywhere's own
-        non-Steam shortcut, or – with Remote Play Whatever switched off – the donor game."""
-        if self.cfg.use_rpw:
-            sc = self.steam.own_shortcut() if self.steam.ok else None
-            if sc:
-                return f"steam://rungameid/{self.steam.shortcut_gameid(sc.appid)}", sc.name
-            return None
-        if self.cfg.donor_appid:
+        """(steam:// URL, name) that makes Steam start the agent through the donor game
+        (old way, only with Steam IPC switched off)."""
+        if self.cfg.donor_appid and not self.cfg.use_rpw:
             return f"steam://rungameid/{self.cfg.donor_appid}", self.cfg.donor_name
         return None
 
     def _missing_target(self):
         self.go(1)
-        self.toast(_('Lege zuerst unter »Einrichtung« die Steam-Verknüpfung »RPT Anywhere« an.') if self.cfg.use_rpw
-                   else _('Wähle zuerst ein Donor-Spiel.'), "warn")
+        self.toast(_('Wähle zuerst ein Donor-Spiel.'), "warn")
 
     def share_screen(self):
-        """Like RPW's "Share my screen": Steam runs the RPT Anywhere shortcut without a
-        game, so Remote Play Together shares the whole screen."""
+        """Like RPW's "Share my screen": Steam runs a temporary placeholder shortcut, so
+        Remote Play Together shares the whole screen."""
+        if self.rpw_wanted():
+            from .pages import launcher_path
+            if not self.rpw.is_ready or not self.rpw.info.get("temporary"):
+                self.toast(_('Bildschirm teilen braucht die Verbindung zu Steam (siehe Einrichtung).'), "warn")
+                return
+            if self.rpw.sharing:
+                self.toast(_('Bildschirm wird geteilt – starte dein Spiel ganz normal.'), "info")
+                return
+            self.rpw.play(_('Bildschirm teilen (RPT Anywhere)'), launcher_path(), str(Path.home()),
+                          "--share-placeholder", kind="share")
+            log.info(_('Bildschirmfreigabe über eine temporäre Steam-Verknüpfung gestartet'))
+            self.toast(_('Steam startet die Bildschirmfreigabe …'), "info")
+            return
         if self.steam_game:
             self.stop_game()
             self.steam_game = None
@@ -715,8 +824,7 @@ class MainWindow(QMainWindow):
         self._refresh_status()
         stub = self.link.stub_log().strip()
         if not stub:
-            msg = (_('Steam hat die Verknüpfung »RPT Anywhere« nicht gestartet. Läuft Steam? Wurde die Verknüpfung gerade erst angelegt, Steam einmal neu starten.') if self.rpw_wanted()
-                   else _('Steam hat RPT Anywhere nicht gestartet – die Startoption beim Donor fehlt oder Steam hat sie noch nicht übernommen (Steam einmal neu starten).'))
+            msg = _('Steam hat RPT Anywhere nicht gestartet – die Startoption beim Donor fehlt oder Steam hat sie noch nicht übernommen (Steam einmal neu starten).')
         else:
             msg = (_('Der Donor-Platzhalter lief, hat sich aber wieder beendet:\n\n{v0}\n\nDetails im Reiter »Logs«.').format(v0=stub.splitlines()[-1]))
         QMessageBox.warning(self, _('Donor nicht verbunden'), msg)
@@ -795,11 +903,7 @@ class MainWindow(QMainWindow):
             self.donor_mode = mode
             self.donor_id = (st or {}).get("appid") or self.link.appid
             self._waiting_since = 0.0
-            if mode == "agent" and self.rpw_wanted():
-                log.info(_('Agent %s über die Steam-Verknüpfung verbunden (Container=%s)'),
-                         st.get("version"), st.get("container"))
-                self._seen_events = {e["id"] for e in st.get("events", [])}
-            elif mode == "agent":
+            if mode == "agent":
                 log.info(_('Donor-Agent %s verbunden: AppID %s, Container=%s, Steam-API=%s %s'),
                          st.get("version"), self.donor_id, st.get("container"),
                          "ok" if st.get("steam_ok") else "NEIN", st.get("steam_error", ""))
@@ -810,7 +914,7 @@ class MainWindow(QMainWindow):
             else:
                 log.warning(_('Donor ohne Agent verbunden (Notbetrieb, kein python3 im Steam-Prozess?) – Spiele starten auf dem Host'))
             if self.rpw_wanted():
-                pass                         # invites go through Remote Play Whatever
+                pass                         # invites go through Steam IPC
             elif st and st.get("steam_ok"):
                 self.panel.set_invites_enabled(True)
             elif st:
@@ -837,7 +941,7 @@ class MainWindow(QMainWindow):
             self._apply_agent_state(st)
 
     def _apply_agent_events(self, st: dict):
-        """With Remote Play Whatever, only the agent's warnings/errors matter."""
+        """With Steam IPC, only the agent's warnings/errors matter."""
         for e in st.get("events", []):
             if e["id"] in self._seen_events:
                 continue
@@ -898,6 +1002,8 @@ class MainWindow(QMainWindow):
 
     def _tick(self):
         self._poll_donor()
+        if self.ext_game and not self._ext_alive():
+            self.ext_game = None
         if self.steam_game:
             appid = self.steam_game["appid"]
             if self.rpw.game_appid == appid or self.steam.app_processes(appid):
@@ -917,6 +1023,7 @@ class MainWindow(QMainWindow):
             self._last_name = self.running_name()
             r = (self.agent or {}).get("running") or {}
             started = r.get("started") or (self.steam_game or {}).get("started") \
+                or (self.ext_game or {}).get("started") \
                 or (self.host_game.started if self.host_game and self.host_game.running else 0)
             if started:
                 dur = int(time.time() - started)
@@ -984,7 +1091,9 @@ class MainWindow(QMainWindow):
             self.donor_label.setText(_('nicht gewählt'))
             self.donor_dot.set_color(S.ERR)
         u = self.steam.current_user() if self.steam.ok else None
-        if u and not self.agent:
+        if self.rpw_wanted() and self.rpw.is_ready:
+            self.user_label.setText(_('Angemeldet als {v0}').format(v0=self.rpw.me))
+        elif u and not self.agent:
             self.user_label.setText(_('Steam-Konto: {v0}').format(v0=u['persona']) if u["persona"] else "")
         if self._waiting_since and not self.donor_mode:
             return
@@ -997,38 +1106,37 @@ class MainWindow(QMainWindow):
             self.panel.donor_btn.clicked.connect(slot)
 
         if self.rpw_wanted():
-            sc = self.steam.own_shortcut() if self.steam.ok else None
-            self.donor_title.setText(_('STEAM-VERKNÜPFUNG'))
-            self.donor_label.setText(sc.name if sc else _('fehlt – siehe Einrichtung'))
-            self.donor_dot.set_color(S.OK if self.donor_mode else (S.WARN if sc else S.ERR))
+            ready, err = self.rpw.is_ready, self.rpw.last_error
+            self.donor_title.setText(_('STEAM IPC'))
+            self.donor_label.setText(_('verbunden') if ready else (_('Fehler – siehe Einrichtung') if err else _('verbinde …')))
+            self.donor_dot.set_color(S.OK if ready else (S.ERR if err else S.WARN))
             g = self.rpw.game
             guests = len((self.rpw.state or {}).get("guests") or [])
             who = (_('Noch niemand verbunden.') if not guests else
                    _('1 Gast verbunden.') if guests == 1 else _('{n} Gäste verbunden.').format(n=guests))
-            if not self.rpw.is_ready:
-                err = self.rpw.last_error
+            if not ready:
                 self.panel.set_status(_('Verbinde mit Steam …'),
-                                      (_('Remote Play Whatever: {err}').format(err=err) if err
-                                       else _('Remote Play Whatever startet. Steam muss laufen und angemeldet sein.')),
+                                      (_('Steam IPC: {err}').format(err=err) if err
+                                       else _('RPT Anywhere verbindet sich direkt mit dem laufenden Steam-Client. Steam muss laufen und angemeldet sein.')),
                                       S.WARN if not err else S.ERR, bool(err), _('Zur Einrichtung'))
                 button(lambda: self.go(1))
-            elif self.donor_mode:
-                running = self.running_name() if self.game_is_running() else ""
-                text = (_('Steam streamt »{name}« über die Verknüpfung »RPT Anywhere«. Spiele kannst du wechseln, ohne dass jemand rausfliegt.').format(name=running) if running
-                        else _('Dein ganzer Bildschirm wird geteilt. Starte dein Spiel ganz normal oder klick eins in der Bibliothek an.'))
-                self.panel.set_status(_('Host aktiv'), text + " " + who, S.OK, True, _('Session beenden'))
-                button(self.end_all)
+            elif self.rpw.sharing:
+                self.panel.set_status(_('Host aktiv'), _('Dein ganzer Bildschirm wird geteilt. Starte dein Spiel ganz normal.') + " " + who,
+                                      S.OK, True, _('Freigabe beenden'))
+                button(self.stop_share)
                 self.panel.set_invites_enabled(True)
             elif g:
-                self.panel.set_status(_('Host aktiv'), _('Steam streamt »{name}« unter seiner eigenen AppID.').format(name=g.get("name", "?")) + " " + who,
-                                      S.OK, True, _('Session beenden'))
+                text = (_('Steam streamt »{name}« unter seiner eigenen AppID.') if g.get("steam")
+                        else _('Steam streamt »{name}« als Nicht-Steam-Spiel.')).format(name=g.get("name", "?"))
+                self.panel.set_status(_('Host aktiv'), text + " " + who, S.OK, True, _('Session beenden'))
                 button(self.end_rpw_session)
-                if not self.steam_game and g.get("name"):
+                self.panel.set_invites_enabled(True)
+                if not self.steam_game and not self.ext_game and g.get("name"):
                     self.panel.set_now(g.get("name"), _('Von Steam gestartet – Gäste sehen dieses Spiel.'))
             else:
-                self.panel.set_status(_('Bereit'), _('Klick auf ein Spiel. Steam-Spiele startet Steam selbst, alle anderen laufen über die Verknüpfung »RPT Anywhere«. Für Spiele aus anderen Launchern: Bildschirm teilen.'),
-                                      S.OK, True, _('🖥  Bildschirm teilen') if sc else _('Zur Einrichtung'))
-                button(self.share_screen if sc else (lambda: self.go(1)))
+                self.panel.set_status(_('Bereit'), _('Klick auf ein Spiel – Steam startet es, danach kannst du einladen. Für Spiele aus anderen Launchern: Bildschirm teilen.'),
+                                      S.OK, True, _('🖥  Bildschirm teilen'))
+                button(self.share_screen)
                 self.panel.set_invites_enabled(True, _('Einladen geht, sobald ein Spiel läuft.'))
             return
         self.donor_title.setText(_('DONOR-SPIEL'))
@@ -1086,6 +1194,9 @@ class MainWindow(QMainWindow):
                     self.stop_session()
         elif self.donor_mode:
             self.stop_session()
+        if self.rpw.sharing:
+            self.rpw.unshare()
+            self.rpw.end_session()
         self.rpw.stop()                # without "end": Steam keeps a running session
         super().closeEvent(e)
 

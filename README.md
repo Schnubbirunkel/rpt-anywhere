@@ -20,34 +20,30 @@ Steam games without Remote Play Together support – even with DRM, mods or thei
 
 ## Features
 
-- **Every Steam game** – Steam starts the game itself (DRM, mods, launch options all work); [Remote Play Whatever](https://github.com/Casual-Gamer8001/RemotePlayWhatever) opens the Remote Play Together session for it in the background, even if the game doesn't support it
-- **Games outside Steam** – Windows games via Proton (incl. GE-Proton), Wine, native Linux programs, AppImages, emulators or any shell command, started by Steam through RPT Anywhere's own non-Steam shortcut – no donor game
+- **Every Steam game** – Steam starts the game itself (DRM, mods, launch options all work); RPT Anywhere opens the Remote Play Together session for it through Steam's own internal functions, even if the game doesn't support it
+- **Games outside Steam** – Windows games via Proton (incl. GE-Proton), Wine, native Linux programs, AppImages, emulators or any shell command, started by Steam as a **temporary** non-Steam shortcut that disappears again afterwards – no donor game, nothing to add to Steam
 - **Share my screen** – for games Steam can't start (other launchers): Steam shares your whole screen
 - **One-click invites** – friends list with online status, guest links for people without a Steam account (copied to the clipboard automatically), connected players with per-guest keyboard/mouse/controller switches and a remove button
+- **Nothing to download** – the Steam connection (Steam IPC) is built in; no extra tool, no permanent shortcut
+- **Built-in updater** – finds new releases on GitHub, checks the checksum and installs them with one click
 - **Nice library** – cover art, favorites, search and filters, drag & drop to add games, import of your non-Steam shortcuts from Steam
-- **Guided setup** – downloads and updates Remote Play Whatever for you and creates the Steam shortcut (your other shortcuts stay untouched, with backup)
-- **Live logs** in the app, an **emergency stop** and a **diagnostics** command for troubleshooting
+- **Live logs** in the app, an **IPC log** of every call to Steam, an **emergency stop** and a **diagnostics** command for troubleshooting
 - **English and German** interface (switchable in the settings, more languages welcome)
 
 ## How it works
 
-Steam only offers Remote Play Together for games it started itself and that support it. RPT Anywhere has two ways around that:
+Steam only offers Remote Play Together for games it started itself and that support it. RPT Anywhere talks **directly to the running Steam client** – the same way [Remote Play Whatever](https://github.com/Casual-Gamer8001/RemotePlayWhatever) (RPW, MIT) does, ported to Python:
 
-**Steam games – Steam + Remote Play Whatever (default).** The app lets Steam start the game normally (`steam://rungameid/…`), so DRM, launch options and mods behave exactly as usual. It then drives [Remote Play Whatever](https://github.com/Casual-Gamer8001/RemotePlayWhatever) (RPW, MIT) in its window-less `--serve` mode. RPW talks to the running Steam client through Steam's own internal, undocumented functions (`IClientRemoteClientManager`, resolved by name so most Steam updates don't break it) and creates the Remote Play Together group, invites and guest links **for the game's own AppID**. RPT Anywhere downloads RPW on request and keeps it running in the background.
-
-**Games outside Steam and screen sharing – Steam shortcut.** Like RPW's *Play a program that isn't in Steam* and *Share my screen*, these run as a non-Steam game. RPW creates a temporary shortcut for that through Steam's internal functions, which its `--serve` mode doesn't offer; RPT Anywhere therefore adds **one permanent non-Steam shortcut "RPT Anywhere"** to Steam once (Setup, part B).
-
-1. When you click such a game, the app opens that shortcut (`steam://rungameid/…`), so Steam starts RPT Anywhere's small **agent** as a real non-Steam game, with overlay.
-2. The agent starts your game (Proton with the Steam Linux Runtime, Wine, native, command) as its child, so Steam streams it. You can switch games without anyone being kicked.
-3. Without a game, the shortcut just waits – Steam then shares your whole screen (*Share my screen*).
-
-Invites, guest links and guest controls go through RPW in both cases.
+1. A small helper process loads Steam's own `steamclient.so`, connects to the running client (`CreateSteamPipe`, `ConnectToGlobalUser`) and asks for the internal interface `IClientEngine` → **`IClientRemoteClientManager`**.
+2. Its methods are found **by name**: every method loads its own name as a string, so the helper reads the vtable and matches the names – Steam updates that move methods around don't break it.
+3. It calls `BCreateRemotePlayGroup`, `BCreateRemotePlayInviteAndSession` (invites and guest links), `SetPerUser{Keyboard,Mouse,Controller}InputEnabled` and `DisbandRemotePlayTogetherGroup` / `StopStreamingSession` – for the game that is running, under its **own AppID**.
+4. **Games outside Steam** and **screen sharing** use `IClientShortcuts::AddTemporaryShortcut`: Steam starts `rpt-anywhere --play …` as a temporary non-Steam game, which replaces itself with your game (same process, Steam's overlay stays). Without a game, a placeholder runs and Steam shares the whole screen. The shortcut is removed when the game ends.
 
 ```
  Steam game:    RPT Anywhere ──steam://rungameid/<AppID>──▶ Steam ──▶ game (own AppID)
- Other game:    RPT Anywhere ──steam://rungameid/<shortcut>──▶ Steam ──▶ agent ──▶ your game
- Share screen:  RPT Anywhere ──steam://rungameid/<shortcut>──▶ Steam ──▶ agent (waits) → whole screen
-                RPT Anywhere ──--serve──▶ Remote Play Whatever ──▶ Steam: RPT group, invites, guest links
+ Other game:    RPT Anywhere ──AddTemporaryShortcut──▶ Steam ──▶ rpt-anywhere --play ──exec──▶ your game
+ Share screen:  RPT Anywhere ──AddTemporaryShortcut──▶ Steam ──▶ placeholder → whole screen
+                RPT Anywhere ──steamclient.so (IPC)──▶ IClientRemoteClientManager: group, invites, guest links, input
 ```
 
 ## Installation
@@ -62,40 +58,39 @@ Invites, guest links and guest controls go through RPW in both cases.
    ./install.sh
    ```
 
-This installs to `~/.local/share/rpt-anywhere/app`, adds the command `rpt-anywhere` to `~/.local/bin` and an entry to your application menu. No root needed. To update, run `install.sh` of the new version; `uninstall.sh` removes it again.
+This installs to `~/.local/share/rpt-anywhere/app`, adds the command `rpt-anywhere` to `~/.local/bin` and an entry to your application menu. No root needed. **Updates** come through the app itself (Settings → *Updates*, checked at start); `uninstall.sh` removes it again.
 
 From source: `git clone https://github.com/Schnubbirunkel/rpt-anywhere && cd rpt-anywhere && ./install.sh` (or run `./bin/rpt-anywhere` directly).
 
-## Setup (once, ~2 minutes)
+## Setup
 
-Open RPT Anywhere → **Setup**:
+Nothing to set up: start Steam (signed in), then RPT Anywhere. The **Setup** page shows the Steam IPC status – which `steamclient.so` is used, who is signed in, how many Remote Play functions were found – and an **IPC log** of every call. **Reconnect** starts the connection again, e.g. after restarting Steam.
 
-**A · Remote Play Whatever (Steam games).** Click **Download** – the app fetches the Linux AppImage from the [RPW releases](https://github.com/Casual-Gamer8001/RemotePlayWhatever/releases) into `~/.local/share/rpt-anywhere/` and starts it in the background. An AppImage you downloaded yourself (e.g. in `~/Applications` or `~/Downloads`) is found automatically, or pick it with **Choose file**. After a Steam update breaks it, click **Update**.
-
-**B · Steam shortcut (games outside Steam, screen sharing).** Click **Create shortcut in Steam**. Steam is closed briefly, the shortcut "RPT Anywhere" is appended to your `shortcuts.vdf` (your other shortcuts stay byte for byte, a backup is written first) and Steam is started again.
+If you used version 0.5.0, its permanent "RPT Anywhere" shortcut is removed from Steam automatically.
 
 ![Setup page](docs/screenshots/02-setup.png)
 
 ## Usage
 
 - **Click a Steam game:** Steam starts it; as soon as it runs you can invite. The session belongs to that game, so Steam shows it in your friends' list as usual.
-- **Click another game:** Steam starts the "RPT Anywhere" shortcut, which starts your game. Switching games keeps everyone connected.
+- **Click another game:** Steam starts it as a temporary non-Steam game; invite as soon as it runs. The shortcut disappears when the game ends.
 - **Share my screen** (right panel, when nothing runs): for games from other launchers – start the game however you like, guests see your screen.
-- **Invite** in the right panel: invite friends directly or **create a guest link**. Connected players are listed under *Players*; for Steam games you can switch keyboard, mouse and controller per guest or remove a guest.
+- **Invite** in the right panel: invite friends directly or **create a guest link**. Connected players are listed under *Players*; you can switch keyboard, mouse and controller per guest or remove a guest.
 - **Add games:** **＋ Add game**, drag & drop a file onto the window, or **Import Steam shortcuts**. Runners: *Native Linux*, *Proton* (own prefix per game, Steam Linux Runtime like Steam itself), *Wine*, *Command / script*. Installed Steam games appear automatically.
 - **Right-click a game:** edit, favorite, open folder, show log, hide.
-- **Language:** Settings → *Language / Sprache* (English is the default). With Remote Play Whatever switched off in the settings, everything runs through a donor game as in earlier versions.
+- **Language:** Settings → *Language / Sprache* (English is the default). With Steam IPC switched off in the settings, everything runs through a donor game as in earlier versions.
 
 ![Edit dialog](docs/screenshots/05-edit-game.png)
 
 ### Command line
 
 ```
-rpt-anywhere --run "Name or ID"      # start a game (Steam games directly, others through the shortcut)
+rpt-anywhere --run "Name or ID"      # start a game (Steam games directly, others as a temporary shortcut)
 rpt-anywhere --run 413150            # Steam game by AppID
 rpt-anywhere --list                  # list your own games
 rpt-anywhere --diagnose              # check Steam detection: libraries, executables, Proton
 rpt-anywhere --reset                 # emergency stop: end session, agent and last game
+rpt-anywhere --probe                 # Steam IPC diagnostics as JSON (steamclient.so, sign-in, functions found)
 rpt-anywhere --repair-steam-config   # restore localconfig.vdf from RPT Anywhere's first backup
 rpt-anywhere --guest-link APPID      # guest link via the public API for a game Steam started (RPT-enabled games only)
 ```
@@ -115,18 +110,19 @@ German interface:
 
 ## Troubleshooting
 
-- **"Remote Play Whatever does not match this Steam version" / invites fail after a Steam update:** Setup → **Update** fetches the newest RPW. RPW targets the **stable** Steam client; with the Steam beta things may break first. `rpt-anywhere --diagnose` shows which branch you are on.
+- **"Steam IPC can't find Steam's Remote Play functions" / invites fail after a Steam update:** Steam renamed or removed functions. Check for an RPT Anywhere update (Settings → *Updates*). The **stable** Steam client is the target; with the Steam beta things may break first. `rpt-anywhere --diagnose` shows which branch you are on.
+- **Setup shows "Steam isn't running" / "not signed in":** start Steam and sign in, then click **Reconnect**. With a custom location set `RPTA_STEAMCLIENT=/path/to/steamclient.so`.
 - **Guest sees "Please wait" or "Host is busy":** Steam only shows guests the game while it is in front on your PC, and pauses guest input while Steam's overlay is open. Click the game / close the overlay with Shift+Tab.
-- **Nothing happens after clicking a non-Steam game:** restart Steam once after creating the shortcut. The *Logs* tab → *Agent (started by Steam)* shows what Steam actually started.
-- **Steam keeps showing "RPT Anywhere" as running:** a process of the last session is still alive. Use the emergency stop (Settings or Logs tab) or `rpt-anywhere --reset`.
+- **Nothing happens after clicking a non-Steam game:** the *IPC log* on the Setup page shows whether the temporary shortcut was created; the *Logs* tab shows the game's own output.
+- **Steam keeps showing a game as running:** a process of the last session is still alive. Use the emergency stop (Settings or Logs tab) or `rpt-anywhere --reset`.
 - **Executable not found:** `rpt-anywhere --diagnose` shows which file was detected for each game. You can always set the executable in the edit dialog.
 - **Guest's mouse feels laggy:** input is transported by Steam itself; the stream statistics usually point to network latency. A wired connection or a gamepad for the guest helps most.
 
 ## Limitations
 
 - The game needs **local multiplayer** – guests appear as (virtual) controllers or keyboard/mouse, just like with regular Remote Play Together.
-- **Remote Play Whatever uses Steam's internal functions.** A Steam update can break it until RPW is updated; RPW needs glibc 2.35+ and X11/XWayland.
-- **Flatpak Steam** keeps its files in a sandbox; RPW and the shortcut work best with the native Steam package of your distribution.
+- **Steam IPC uses Steam's internal, undocumented functions.** Finding them by name survives most Steam updates, but a bigger change can break it until RPT Anywhere is updated.
+- **Flatpak Steam** runs in a sandbox; the connection works best with the native Steam package of your distribution.
 - **Anti-cheat and DRM launchers** (EA app, Ubisoft Connect) may still refuse to run guests' input or the game outside their launcher.
 
 ## Adding a language
@@ -137,7 +133,7 @@ German interface:
 
 ## Credits
 
-Steam games run through [Remote Play Whatever](https://github.com/Casual-Gamer8001/RemotePlayWhatever) by Casual-Gamer8001 (fork of [m4dEngi's RemotePlayWhatever](https://github.com/m4dEngi/RemotePlayWhatever), MIT), which RPT Anywhere downloads and drives but does not bundle. The agent that starts games inside a Steam-launched process is inspired by [RemotePlayDetached](https://github.com/smaTc/RemotePlayDetached) and [cooplauncher](https://github.com/MBaliver/cooplauncher). The appinfo format documentation of [SteamAppInfo](https://github.com/ValveResourceFormat/SteamAppInfo) was very helpful.
+The Steam IPC connection is a Python port of [Remote Play Whatever](https://github.com/Casual-Gamer8001/RemotePlayWhatever) by Casual-Gamer8001 (fork of [m4dEngi's RemotePlayWhatever](https://github.com/m4dEngi/RemotePlayWhatever), MIT license) – the interface layout, the name-based method lookup and the session logic come from there. The agent of the old donor way is inspired by [RemotePlayDetached](https://github.com/smaTc/RemotePlayDetached) and [cooplauncher](https://github.com/MBaliver/cooplauncher). The appinfo format documentation of [SteamAppInfo](https://github.com/ValveResourceFormat/SteamAppInfo) was very helpful.
 
 ## License
 

@@ -602,10 +602,11 @@ class Steam:
         self.open_url(f"steam://rungameid/{appid}")
 
     @staticmethod
-    def app_processes(appid: int) -> list[int]:
-        """PIDs of a game Steam started: its `reaper SteamLaunch AppId=N` and all descendants."""
+    def app_processes(appid: int, root: int = 0) -> list[int]:
+        """PIDs of a game Steam started: its `reaper SteamLaunch AppId=N` (or the given
+        root PID) and all descendants."""
         children: dict[int, list[int]] = {}
-        roots: list[int] = []
+        roots: list[int] = [root] if root else []
         for d in os.listdir("/proc"):
             if not d.isdigit():
                 continue
@@ -619,7 +620,7 @@ class Steam:
             except (OSError, ValueError, IndexError):
                 continue
             children.setdefault(ppid, []).append(pid)
-            if args and args[0].endswith(b"reaper") and b"SteamLaunch" in args \
+            if not root and args and args[0].endswith(b"reaper") and b"SteamLaunch" in args \
                     and f"AppId={appid}".encode() in args:
                 roots.append(pid)
         out, todo = [], list(roots)
@@ -629,11 +630,18 @@ class Steam:
             todo += children.get(p, [])
         return out
 
+    def stop_tree(self, pid: int, timeout: float = 6.0) -> int:
+        """End a process and all its descendants (SIGTERM, then SIGKILL)."""
+        return self._stop(self.app_processes(0, root=pid), timeout)
+
     def stop_app(self, appid: int, timeout: float = 6.0) -> int:
         """End a game Steam started (SIGTERM, then SIGKILL). Returns the number of processes."""
+        return self._stop(self.app_processes(appid), timeout)
+
+    @staticmethod
+    def _stop(pids: list[int], timeout: float) -> int:
         import signal
         import time as _t
-        pids = self.app_processes(appid)
         for p in reversed(pids):
             try:
                 os.kill(p, signal.SIGTERM)
