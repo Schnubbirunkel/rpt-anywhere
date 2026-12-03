@@ -518,5 +518,12 @@
  "Mit einem Spiel, das Steam über Proton startet, als Donor startet RPT Anywhere Windows-Spiele über Steams eigene Proton-Kette – nur so kommt ihr Bild bei Gästen an. Linux-Spiele laufen damit ebenfalls. Ein natives Linux-Spiel als Donor reicht nur für Linux-Spiele.": "With a game that Steam starts through Proton as donor, RPT Anywhere starts Windows games through Steam’s own Proton chain – only then does their picture reach guests. Linux games work with it too. A native Linux game as donor is only enough for Linux games.",
  "Natives Linux-Spiel: Windows-Spiele außerhalb von Steam kommen damit nicht bei Gästen an – nimm für sie ein Proton-Spiel.": "Native Linux game: Windows games outside Steam won’t reach guests with it – take a Proton game for them.",
  "%s: Der Donor liefert keine Proton-Startkette (alte Startoption oder natives Spiel) – Gäste sehen bei Windows-Spielen dann nur „Bitte warten“.": "%s: the donor gives no Proton launch chain (old launch option or native game) – guests then only see “Please wait” for Windows games.",
- "Windows-Spiel ohne Steams Proton-Kette: Nimm ein Proton-Spiel als Donor und trag die neue Startoption ein (Einrichtung).": "Windows game without Steam’s Proton chain: take a Proton game as donor and enter the new launch option (Setup)."
+ "Windows-Spiel ohne Steams Proton-Kette: Nimm ein Proton-Spiel als Donor und trag die neue Startoption ein (Einrichtung).": "Windows game without Steam’s Proton chain: take a Proton game as donor and enter the new launch option (Setup).",
+ "Ton für Gäste von": "Sound for guests from",
+ "Steam nimmt den Ton deines PCs auf und schickt ihn an die Gäste. Hören sie nichts, wähl hier die Soundkarte bzw. Ausgabe, auf der deine Spiele laufen – RPT Anywhere hängt Steams Aufnahme dann an genau diese Ausgabe.": "Steam records your PC’s sound and sends it to guests. If they hear nothing, choose the sound card or output your games play on – RPT Anywhere then attaches Steam’s recording to exactly that output.",
+ "Neu einlesen": "Reload",
+ "Automatisch (wie Steam)": "Automatic (Steam decides)",
+ "pactl fehlt – Auswahl nicht möglich": "pactl missing – can’t choose",
+ "  (Standard)": "  (default)",
+ "{name} (nicht gefunden)": "{name} (not found)"
 }

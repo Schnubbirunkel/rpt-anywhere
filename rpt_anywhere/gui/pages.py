@@ -811,6 +811,17 @@ class SettingsPage(QWidget):
         self.nonsteam.setCurrentIndex(max(0, self.nonsteam.findData(cfg.nonsteam_capture)))
         self.nonsteam.currentIndexChanged.connect(self._save)
         cv.addWidget(self.nonsteam)
+        cv.addWidget(label(_('Ton für Gäste von'), "Small"))
+        ra = QHBoxLayout()
+        self.audio = QComboBox()
+        self.audio.setToolTip(_('Steam nimmt den Ton deines PCs auf und schickt ihn an die Gäste. Hören sie nichts, wähl hier die Soundkarte bzw. Ausgabe, auf der deine Spiele laufen – RPT Anywhere hängt Steams Aufnahme dann an genau diese Ausgabe.'))
+        self._fill_audio()
+        self.audio.currentIndexChanged.connect(self._save)
+        ra.addWidget(self.audio, 1)
+        ra_btn = QPushButton(_('Neu einlesen'))
+        ra_btn.clicked.connect(self._fill_audio)
+        ra.addWidget(ra_btn)
+        cv.addLayout(ra)
         self.auto_overlay = QCheckBox(_('Nach Spielstart automatisch das Remote-Play-Together-Fenster im Overlay öffnen'))
         self.auto_overlay.setChecked(cfg.auto_open_rpt_overlay)
         self.auto_overlay.toggled.connect(self._save)
@@ -881,6 +892,23 @@ class SettingsPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(scroll(inner))
+
+    def _fill_audio(self):
+        from .. import audio
+        self.audio.blockSignals(True)
+        self.audio.clear()
+        self.audio.addItem(_('Automatisch (wie Steam)'), "")
+        if not audio.available():
+            self.audio.addItem(_('pactl fehlt – Auswahl nicht möglich'), "")
+            self.audio.setEnabled(False)
+        else:
+            dflt = audio.default_sink()
+            for name, desc in audio.sinks():
+                self.audio.addItem(desc + (_('  (Standard)') if name == dflt else ""), name)
+            if self.cfg.audio_sink and self.audio.findData(self.cfg.audio_sink) < 0:
+                self.audio.addItem(_('{name} (nicht gefunden)').format(name=self.cfg.audio_sink), self.cfg.audio_sink)
+        self.audio.setCurrentIndex(max(0, self.audio.findData(self.cfg.audio_sink)))
+        self.audio.blockSignals(False)
 
     # -------------------------------------------------------------- updates
     def focus_update(self):
@@ -974,6 +1002,8 @@ class SettingsPage(QWidget):
         self.cfg.show_steam_games = self.show_steam.isChecked()
         self.cfg.use_rpw = self.use_rpw.isChecked()
         self.cfg.check_updates = self.upd_auto.isChecked()
+        if self.audio.count():
+            self.cfg.audio_sink = self.audio.currentData() or ""
         old_ns = self.cfg.nonsteam_capture
         self.cfg.nonsteam_capture = self.nonsteam.currentData() or "window"
         if old_ns != self.cfg.nonsteam_capture:

@@ -156,9 +156,30 @@ class MainWindow(QMainWindow):
         if not self.cfg.use_rpw and not self.cfg.donor_appid:
             QTimer.singleShot(300, lambda: self.go(1))
         self.settings.update_found.connect(self._update_found)
+        self._audio_timer = QTimer(self)
+        self._audio_timer.timeout.connect(self._route_audio)
+        self._audio_timer.start(3000)
         self.settings.nonsteam_changed.connect(lambda m: self.rpw.send(f"nonsteam {m}"))
         if self.cfg.check_updates:
             QTimer.singleShot(4000, lambda: self.settings.check_updates(silent=True))
+
+    def _route_audio(self):
+        """Keep Steam's sound recording on the chosen output while a game runs."""
+        sink = self.cfg.audio_sink
+        if not sink or not self.game_is_running():
+            return
+        if getattr(self, "_audio_busy", False):
+            return
+        self._audio_busy = True
+        import threading
+        from .. import audio
+
+        def work():
+            try:
+                audio.route_steam_to(sink)
+            finally:
+                self._audio_busy = False
+        threading.Thread(target=work, daemon=True).start()
 
     def _update_found(self, rel: dict):
         self.update_btn.setText(_('⬆ Update auf {v}').format(v=rel["version"]))

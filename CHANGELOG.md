@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.11.0] – 2026-12-03
+
+### Added
+- **Choose the sound output guests hear** (Settings → Library → *Sound for guests from*). Steam records the host's sound with a PulseAudio/PipeWire recording stream; with several sound cards or virtual outputs it can record the wrong one and guests hear nothing. While a game runs, RPT Anywhere moves Steam's recording to the monitor of the chosen output (`pactl move-source-output`); Steam's voice chat is left alone. *Automatic* keeps Steam's choice.
+
 ## [0.10.0] – 2026-12-03
 
 ### Fixed
