@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.0] – 2026-12-03
+
+### Fixed
+- **Guests of a donor game had no controls:** their sessions come from the donor game's own Steamworks invite, which Steam IPC didn't see, so keyboard, mouse and controller were never switched on. Steam IPC now switches them on from Steam's *StartStreamSession* event as soon as a guest connects in donor mode.
+
+### Added
+- The IPC log shows Steam's Remote Play events (callback numbers) for troubleshooting.
+
 ## [0.9.9] – 2026-11-28
 
 ### Changed

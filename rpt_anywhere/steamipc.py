@@ -608,7 +608,8 @@ class Session:
         self.game_gone = 0
         self.desktop = False
         self.next_guest = 1
-        self.nonsteam_mode = "window"           # "window": capture the game; "desktop": like RPW
+        self.nonsteam_mode = "window"           # "window": capture the game; "desktop": like RPW; "donor"
+        self.input_done: set[int] = set()       # donor guests whose input was switched on
 
     # -------------------------------------------------------------- invites
     def invite(self, steamid: int) -> str:
@@ -753,8 +754,20 @@ class Session:
     def sync_guests(self):
         if self.desktop and not self.s.desktop_streaming():
             self.s.set_desktop_streaming(True)
-        sessions = self.s.sessions() if self.s.remoteplay else \
+        sessions = list(self.s.sessions()) if self.s.remoteplay else \
             [(sid, "") for sid in self.session_players]
+        if self.nonsteam_mode == "donor":
+            # guests of the donor game's own Steamworks invites aren't listed by our
+            # ISteamRemotePlay: switch their input on from the StartStreamSession callback
+            listed = {sid for sid, _c in sessions}
+            for sid, pl in self.session_players.items():
+                if sid in listed or sid in self.input_done:
+                    continue
+                self.input_done.add(sid)
+                for which in ("keyboard", "mouse", "controller"):
+                    self.s.set_input(pl["raw"], which, True)
+                log(f"donor guest (session {sid}, guest {pl['guest']}, group {pl['group']}): "
+                    f"keyboard, mouse and controller enabled")
         known = {g["session"] for g in self.guests}
         for sid, client in sessions:
             if sid in known or sid not in self.session_players:
@@ -767,6 +780,8 @@ class Session:
                  "keyboard": True, "mouse": True, "controller": True, "joined": int(time.time())}
             for which in ("keyboard", "mouse", "controller"):
                 self.s.set_input(g["raw"], which, True)
+            log(f"guest {g['name']} (session {sid}, guest {pl['guest']}, group {pl['group']}): "
+                f"keyboard, mouse and controller enabled")
             self.guests.append(g)
             self.invited = [i for i in self.invited if not (i["guest"] == pl["guest"] and i["group"] == pl["group"]
                                                             and (i["steamid"] & 0xFFFFFFFF) == acct)]
@@ -778,6 +793,7 @@ class Session:
                 self.guests.remove(g)
                 emit(event="left", key=g["key"], steamid=g["steamid"], name=g["name"])
         self.session_players.pop(session, None)
+        self.input_done.discard(session)
 
     # -------------------------------------------------------------- guests / end
     def set_input(self, key: str, kbd: bool, mouse: bool, ctrl: bool):
@@ -940,6 +956,8 @@ def serve() -> int:
             except Exception as e:      # noqa: BLE001
                 emit(event="error", command=cmd, error="exception", message=f"{type(e).__name__}: {e}")
         for cid, data in ipc.callbacks():
+            if 1100000 <= cid < 1100100 and cid not in (1100042, 1100035, 1100038, 1100026):
+                log(f"callback {cid} ({len(data)} bytes)")       # Remote Play events, for the IPC log
             try:
                 sess.on_callback(cid, data)
             except Exception as e:      # noqa: BLE001

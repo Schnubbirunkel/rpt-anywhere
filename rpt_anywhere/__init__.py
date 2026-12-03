@@ -1,3 +1,3 @@
 """RPT Anywhere – Steam Remote Play Together for any game on Linux."""
 
-__version__ = "0.9.9"
+__version__ = "0.10.0"
