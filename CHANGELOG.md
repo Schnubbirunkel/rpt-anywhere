@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.11.1] – 2026-12-22
+
+### Fixed
+- **Guests of a donor game had no controls after a session had ended once:** ending a session reset the connection to Steam from donor to window mode, so keyboard, mouse and controller weren't switched on for the next donor guests until the app was restarted.
+- **Steam games that take longer than 5 seconds to start** (updates, shaders, cloud sync) were shown as ended and couldn't be stopped from the app. It now waits up to 90 seconds for them.
+- The friends list was read only once after connecting; it is now refreshed every 30 seconds.
+- *Now playing* stayed visible after a game started directly in Steam had ended.
+- After an update or language change the app could fail to come back if the old instance took longer than a second to close.
+- A damaged `config.json` no longer wipes the game list for good: a copy is kept as `config.json.damaged`. A single broken game entry no longer keeps the app from starting.
+- Renaming a Steam game in the library was not saved.
+- Proton 5.13, 6.3 and other versions with a minor number weren't recognised when chosen in Steam; another Proton version was used.
+- Nothing happened when starting a game whose arguments contain a single quote (`-name don't`).
+- Import: quoted Faugus arguments were broken, games found in both the native and the Flatpak version of a launcher were added twice, non-Steam shortcuts with `%command%` launch options got them as game arguments, and programs with "eac" in their name (e.g. *Peace*, *Beach*) were skipped.
+- Emergency stop: leftover state of a crashed session can no longer hit an unrelated program.
+- Sound output list: outputs with umlauts in their description showed up as "(null)".
+- A few messages were always shown in German.
+
 ## [0.11.0] – 2026-12-03
 
 ### Added
