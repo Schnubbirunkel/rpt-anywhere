@@ -473,7 +473,7 @@ def _prefix_drive_c(prefix: Path) -> Path | None:
 
 
 _JUNK = re.compile(r"(unins\d*|uninstall|setup|install|vcredist|vc_redist|dxsetup|dotnet|directx|"
-                   r"crash|report|launcherpatcher|ue4prereq|prereq|easyanticheat|eac|battleye|be_service|"
+                   r"crash|report|launcherpatcher|ue4prereq|prereq|easyanticheat|(?<![a-z])eac(?:launcher|(?![a-z]))|battleye|be_service|"
                    r"redist|update|updater|helper|config|settings|cefprocess|webhelper|7z|unitycrashhandler|"
                    r"qtwebengineprocess|createdump|dxwebsetup)", re.I)
 _SKIP_DIRS = {"windows", "programdata", "users", "program files/common files",
@@ -568,7 +568,7 @@ def _faugus_game_from_entry(e: dict, base: Path) -> tuple[Game | None, str]:
 
     env: dict[str, str] = {}
     extra_args: list[str] = []
-    launch_args = _expand(str(e.get("launch_arguments") or ""))
+    launch_args = str(e.get("launch_arguments") or "").strip()     # no _expand(): it strips quotes
     if launch_args:
         if "%command%" in launch_args:
             s_env, _wrap, s_args = parse_launch_options(launch_args)
@@ -585,8 +585,8 @@ def _faugus_game_from_entry(e: dict, base: Path) -> tuple[Game | None, str]:
                     env[k] = v
                 else:
                     extra_args.append(tok)
-    game_args = _expand(str(e.get("game_arguments") or ""))
-    args = " ".join([*extra_args, *([game_args] if game_args else [])]).strip()
+    game_args = str(e.get("game_arguments") or "").strip()
+    args = " ".join([*map(shlex.quote, extra_args), *([game_args] if game_args else [])]).strip()
 
     if raw_runner.lower() == "linux-native":
         runner = "native"
@@ -1420,8 +1420,11 @@ def merge(existing: list[Game], new: list[Game]) -> tuple[int, int]:
     """Add new games, refresh already imported ones (same source). Returns (added, updated)."""
     by_src = {g.source: g for g in existing if g.source}
     added = updated = 0
+    fresh: set[int] = set()
     for g in new:
         old = by_src.get(g.source)
+        if old and id(old) in fresh and old.exe != g.exe:
+            old = None                    # two different games of this import share a source
         if old:
             changed = False
             for f in ("exe", "args", "workdir", "runner", "proton", "wine", "prefix"):
@@ -1438,5 +1441,7 @@ def merge(existing: list[Game], new: list[Game]) -> tuple[int, int]:
             updated += changed
         else:
             existing.append(g)
+            fresh.add(id(g))
+            by_src[g.source] = g          # the same game again (e.g. native + Flatpak launcher)
             added += 1
     return added, updated

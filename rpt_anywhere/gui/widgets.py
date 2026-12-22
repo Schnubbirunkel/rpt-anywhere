@@ -327,6 +327,8 @@ class FriendRow(QWidget):
         self.btn.clicked.connect(lambda: self.invite.emit(self.steamid))
         lay.addWidget(self.btn)
         self.setOpacityDim(not online)
+        # child timer: dies with the row when the friends list is rebuilt
+        self._again = QTimer(self, singleShot=True, interval=8000, timeout=self._can_invite_again)
 
     def setOpacityDim(self, dim: bool):
         if dim:
@@ -340,7 +342,11 @@ class FriendRow(QWidget):
     def mark_invited(self):
         self.btn.setText(_('Gesendet ✓'))
         self.btn.setEnabled(False)
-        QTimer.singleShot(8000, lambda: (self.btn.setText(_('Erneut')), self.btn.setEnabled(True)))
+        self._again.start()
+
+    def _can_invite_again(self):
+        self.btn.setText(_('Erneut'))
+        self.btn.setEnabled(True)
 
 
 # --------------------------------------------------------------------------- #

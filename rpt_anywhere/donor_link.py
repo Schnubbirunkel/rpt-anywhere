@@ -163,6 +163,16 @@ def _rpt_processes(include_gui: bool) -> list[tuple[int, str]]:
     return out
 
 
+def _started_after(pid: int, ts: float) -> bool:
+    """True if process *pid* is younger than *ts* – then the PID was reused by another program."""
+    try:
+        ticks = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19])
+        uptime = float(Path("/proc/uptime").read_text().split()[0])
+        return time.time() - uptime + ticks / os.sysconf("SC_CLK_TCK") > ts + 2
+    except (OSError, ValueError, IndexError):
+        return False
+
+
 def reset(include_gui: bool = False, wait: float = 3.0) -> list[str]:
     """Stop the donor session: ask nicely, then kill agent/stub (and optionally other GUIs).
     Returns a description of what was killed."""
@@ -172,6 +182,8 @@ def reset(include_gui: bool = False, wait: float = 3.0) -> list[str]:
     try:
         st = json.loads((DONOR_DIR / "state.json").read_text())
         game_pid = int((st.get("running") or {}).get("pid") or 0)
+        if game_pid and _started_after(game_pid, float(st.get("ts") or 0)):
+            game_pid = 0        # leftover state of an old session (crash, power loss)
     except Exception:
         pass
     try:

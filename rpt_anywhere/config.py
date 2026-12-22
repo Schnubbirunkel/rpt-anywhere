@@ -86,10 +86,20 @@ class Config:
     @classmethod
     def load(cls) -> "Config":
         try:
-            d = json.loads(CONFIG_FILE.read_text())
-        except Exception:
+            raw = CONFIG_FILE.read_bytes()
+        except OSError:
             return cls()
-        games = [Game.from_dict(g) for g in d.pop("games", [])]
+        try:
+            d = json.loads(raw)
+            raw_games = d.pop("games", None) or []
+        except (ValueError, AttributeError, TypeError):
+            # damaged file: keep a copy, the next save() would overwrite the user's game list
+            try:
+                CONFIG_FILE.with_name("config.json.damaged").write_bytes(raw)
+            except OSError:
+                pass
+            return cls()
+        games = [Game.from_dict(g) for g in raw_games if isinstance(g, dict) and g.get("name")]
         known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
         cfg = cls(**known)
         cfg.games = games
@@ -99,7 +109,7 @@ class Config:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         d = asdict(self)
         tmp = CONFIG_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d, indent=2, ensure_ascii=False))
+        tmp.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, CONFIG_FILE)
 
     # ----------------------------------------------------------------- helpers
@@ -109,6 +119,7 @@ class Config:
     def steam_game(self, appid: int, name: str) -> Game:
         """A Game object for a Steam library title, with user overrides applied."""
         base = Game(name=name, runner="steam", steam_appid=appid, id=f"steam:{appid}")
+        base.library_name = name          # not a field: lets save_game() notice a rename
         ov = self.steam_overrides.get(str(appid))
         if ov:
             for k, v in ov.items():
@@ -118,7 +129,7 @@ class Config:
 
     def save_game(self, g: Game) -> None:
         if g.id.startswith("steam:"):
-            default = Game(name=g.name, runner="steam", steam_appid=g.steam_appid, id=g.id)
+            default = Game(name=getattr(g, "library_name", g.name), runner="steam", steam_appid=g.steam_appid, id=g.id)
             diff = {k: v for k, v in asdict(g).items()
                     if k != "id" and getattr(default, k) != v}
             self.steam_overrides[str(g.steam_appid)] = diff

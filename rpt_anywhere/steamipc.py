@@ -591,6 +591,8 @@ class Session:
 
     def __init__(self, ipc: SteamIPC):
         self.s = ipc
+        # the user's setting – survives reset(), the app only sends it once per connection
+        self.nonsteam_mode = "window"           # "window": capture the game; "desktop": like RPW; "donor"
         self.reset()
         self.temp: dict | None = self._load_temp()   # {"app", "gameid", "kind", "seen", "since", "name"}
 
@@ -608,7 +610,6 @@ class Session:
         self.game_gone = 0
         self.desktop = False
         self.next_guest = 1
-        self.nonsteam_mode = "window"           # "window": capture the game; "desktop": like RPW; "donor"
         self.input_done: set[int] = set()       # donor guests whose input was switched on
 
     # -------------------------------------------------------------- invites

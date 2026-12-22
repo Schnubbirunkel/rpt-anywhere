@@ -23,7 +23,8 @@ def _pactl(*args: str, timeout: float = 4.0) -> str | None:
     if not exe:
         return None
     try:
-        r = subprocess.run([exe, *args], capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run([exe, *args], capture_output=True, text=True,
+                           errors="replace", timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout if r.returncode == 0 else None
@@ -48,7 +49,9 @@ def sinks() -> list[tuple[str, str]]:
     for s in _json("sinks"):
         name = s.get("name") or ""
         if name:
-            res.append((name, s.get("description") or name))
+            desc = s.get("description")
+            # pactl's JSON output writes "(null)" for descriptions with umlauts etc.
+            res.append((name, desc if desc and desc != "(null)" else name))
     if not res:                       # older pactl without JSON
         for line in (_pactl("list", "short", "sinks") or "").splitlines():
             parts = line.split("\t")

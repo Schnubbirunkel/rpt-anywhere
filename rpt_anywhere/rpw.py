@@ -40,6 +40,7 @@ class RPW(QObject):
     owned = Signal(list)
 
     RETRY_S = 10
+    FRIENDS_EVERY = 15          # status polls (2 s) between two reads of the friends list
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -53,7 +54,8 @@ class RPW(QObject):
         self._err = b""
         self._want = False
         self._last_error = ""
-        self._poll = QTimer(self, interval=2000, timeout=lambda: self.send("status"))
+        self._poll = QTimer(self, interval=2000, timeout=self._poll_steam)
+        self._polls = 0
         self._retry = QTimer(self, singleShot=True, timeout=self._start)
 
     # ------------------------------------------------------------ lifecycle
@@ -110,6 +112,12 @@ class RPW(QObject):
         self.stop()
         self._last_error = ""
         self.start()
+
+    def _poll_steam(self):
+        self.send("status")
+        self._polls += 1
+        if self._polls % self.FRIENDS_EVERY == 0:
+            self.request_friends()
 
     def request_owned(self, appids: list[int]):
         import base64

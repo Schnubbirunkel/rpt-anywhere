@@ -334,8 +334,10 @@ class Steam:
                 except Exception:
                     pass
             else:  # official Proton: "Proton 9.0" -> proton_9, Experimental -> proton_experimental
-                m = re.match(r"Proton (\d+)", d.name)
-                internal = f"proton_{m.group(1)}" if m else d.name.lower().replace(" - ", "_").replace(" ", "_")
+                # (a minor version other than 0 is part of it: "Proton 6.3" -> proton_63)
+                m = re.match(r"Proton (\d+)(?:\.(\d+))?", d.name)
+                minor = m.group(2) if m and m.group(2) and int(m.group(2)) else ""
+                internal = f"proton_{m.group(1)}{minor}" if m else d.name.lower().replace(" - ", "_").replace(" ", "_")
             rt = None
             tm = d / "toolmanifest.vdf"
             if tm.exists():
@@ -831,7 +833,8 @@ def pick_launch(app: SteamApp) -> dict | None:
             if (want == "" and o == "") or (want and want in o):
                 arch = str(ipath(e, "config", "osarch", default="") or "")
                 if arch == "32" and any(str(ipath(x, "config", "osarch", default="")) == "64"
-                                        and want in os_of(x) for x in entries):
+                                        and (want in os_of(x) if want else not os_of(x))
+                                        for x in entries):
                     continue
                 return {**e, "_os": "windows" if want == "windows" else "linux" if want else "any"}
     return None
@@ -965,7 +968,11 @@ def find_game_executable(app: "SteamApp") -> tuple[str, list[str], str | None] |
     if entry:
         exe = resolve_ci(app.path, str(iget(entry, "executable")))
         if exe and os.path.isfile(exe):
-            args = shlex.split(str(iget(entry, "arguments") or "")) if iget(entry, "arguments") else []
+            raw = str(iget(entry, "arguments") or "")
+            try:
+                args = shlex.split(raw)
+            except ValueError:
+                args = raw.split()
             wd = iget(entry, "workingdir")
             wd = resolve_ci(app.path, str(wd)) if wd else None
             log.info(_('Startdatei für %s aus Steam-Daten: %s'), app.name, exe)

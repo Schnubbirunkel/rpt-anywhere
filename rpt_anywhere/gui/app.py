@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import time
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from .. import config as cfgmod
 from ..log import log
 from ..config import Config, Game
 from ..donor_link import DonorLink
-from ..launcher import LaunchError, RunningGame, plan
+from ..launcher import LaunchError, RunningGame, parse_launch_options, plan
 from ..steam_lib import Steam
 from .. import rpw as rpwmod
 from . import style as S
@@ -431,8 +432,12 @@ class MainWindow(QMainWindow):
             if Path(s.exe).name == "rpt-anywhere":
                 continue
             runner = guess_runner(s.exe)
+            env, args = {}, s.launch_options
+            if "%command%" in args:         # "VAR=1 wrapper %command% -arg" isn't an argument list
+                env, _wrap, rest = parse_launch_options(args)
+                args = shlex.join(rest)
             g = Game(name=s.name or Path(s.exe).stem, runner=runner, exe=s.exe,
-                     args=s.launch_options, workdir=s.start_dir, steam_appid=s.appid,
+                     args=args, env=env, workdir=s.start_dir, steam_appid=s.appid,
                      source=src,
                      image=s.icon if s.icon and Path(s.icon).is_file() and Path(s.icon).suffix.lower()
                      in (".png", ".jpg", ".jpeg", ".webp") else "")
@@ -668,9 +673,8 @@ class MainWindow(QMainWindow):
                 self.panel.show_link(st["link"])
             if self.rpw.game and (self.rpw_wanted() or not self.agent):
                 self.panel.set_invites_enabled(True)
-        elif not self.rpw.game and not self.steam_game and not self.agent \
-                and not (self.host_game and self.host_game.running):
-            self.panel.set_now(None)
+            elif not self.rpw.game and not self.agent and not self.game_is_running():
+                self.panel.set_now(None)
         self._refresh_status()
 
     def _rpw_friends(self, friends: list):
@@ -739,7 +743,7 @@ class MainWindow(QMainWindow):
             return
         log.info(_('Starte %s (%s) direkt über Steam – Remote Play über Steam IPC'), g.name, g.steam_appid)
         self.steam_game = {"gid": g.id, "appid": int(g.steam_appid), "name": g.name, "started": time.time()}
-        self._steam_game_alive = time.time()
+        self._steam_game_alive = 0.0        # not seen running yet (updates, shaders, cloud sync …)
         self.cfg.touch(g)
         self.library.set_running(g.id)
         self._now_summary = _('Von Steam gestartet (AppID {appid}) – Gäste sehen dieses Spiel.').format(appid=g.steam_appid)
@@ -897,8 +901,12 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(8000, self.open_overlay)
 
     def game_is_running(self) -> bool:
-        if self.steam_game and self._steam_game_alive and time.time() - self._steam_game_alive < 5:
-            return True
+        if self.steam_game:
+            if self._steam_game_alive:
+                if time.time() - self._steam_game_alive < 5:
+                    return True
+            elif time.time() - self.steam_game["started"] <= 90:
+                return True                 # Steam is still starting it
         if self._ext_alive():
             return True
         if self.host_game and self.host_game.running:
@@ -928,6 +936,8 @@ class MainWindow(QMainWindow):
             appid = self.steam_game["appid"]
             log.info(_('Beende %s (AppID %s)'), self.steam_game["name"], appid)
             threading.Thread(target=self.steam.stop_app, args=(appid,), daemon=True).start()
+            if not self._steam_game_alive:
+                self.steam_game = None      # never came up – don't wait for it any longer
         if self.host_game and self.host_game.running:
             self.host_game.stop()
         if self.agent:
@@ -1002,10 +1012,11 @@ class MainWindow(QMainWindow):
 
     def restart_app(self):
         """Restart (e.g. after a language change). The donor session keeps running."""
-        import shlex
         import subprocess
         from .pages import launcher_path
-        subprocess.Popen(["/bin/sh", "-c", f"sleep 1; exec {shlex.quote(launcher_path())}"],
+        # wait until this instance is gone – the new one would only hand over to it and exit
+        wait = f"i=0; while kill -0 {os.getpid()} 2>/dev/null && [ $i -lt 75 ]; do sleep 0.2; i=$((i+1)); done"
+        subprocess.Popen(["/bin/sh", "-c", f"{wait}; exec {shlex.quote(launcher_path())}"],
                          start_new_session=True, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
         self._restarting = True

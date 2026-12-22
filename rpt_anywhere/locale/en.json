@@ -525,5 +525,10 @@
  "Automatisch (wie Steam)": "Automatic (Steam decides)",
  "pactl fehlt – Auswahl nicht möglich": "pactl missing – can’t choose",
  "  (Standard)": "  (default)",
- "{name} (nicht gefunden)": "{name} (not found)"
+ "{name} (nicht gefunden)": "{name} (not found)",
+ "Startoption kopiert.": "Launch option copied.",
+ "Steam wird beendet …": "Closing Steam …",
+ "Keine passende libsteam_api.so in deinen Spielen gefunden.": "No suitable libsteam_api.so found in your games.",
+ "keins": "none",
+ "Beendet:": "Stopped:"
 }

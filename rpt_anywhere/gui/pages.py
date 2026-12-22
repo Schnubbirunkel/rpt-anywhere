@@ -693,7 +693,7 @@ class SetupPage(QWidget):
     # -------------------------------------------------------------- actions
     def _copy(self):
         QGuiApplication.clipboard().setText(self.opts.text())
-        self.toast.emit("Startoption kopiert.", "ok")
+        self.toast.emit(_("Startoption kopiert."), "ok")
 
     def _auto(self):
         try:
@@ -709,7 +709,7 @@ class SetupPage(QWidget):
         try:
             subprocess.Popen(["steam", "-shutdown"], stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
-            self.toast.emit("Steam wird beendet …", "info")
+            self.toast.emit(_("Steam wird beendet …"), "info")
         except OSError:
             self.toast.emit(_("Konnte Steam nicht beenden – bitte manuell schließen."), "err")
 
@@ -720,7 +720,7 @@ class SetupPage(QWidget):
             self.cfg.save()
             self.toast.emit(_("Gefunden: {path}").format(path=f"{libs[0].parent.name}/{libs[0].name}"), "ok")
         else:
-            self.toast.emit("Keine passende libsteam_api.so in deinen Spielen gefunden.", "warn")
+            self.toast.emit(_("Keine passende libsteam_api.so in deinen Spielen gefunden."), "warn")
         self.refresh_state()
 
     def _pick_lib(self):

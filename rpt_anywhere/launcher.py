@@ -71,6 +71,14 @@ def parse_launch_options(opts: str) -> tuple[dict, list[str], list[str]]:
     return env, before, after
 
 
+def split_args(args: str) -> list[str]:
+    """Split a game's arguments like a shell; a stray quote (``-name don't``) isn't an error."""
+    try:
+        return shlex.split(args)
+    except ValueError:
+        return args.split()
+
+
 def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or "game"
 
@@ -134,7 +142,7 @@ def plan(game: Game, steam: Steam, default_proton: str = "", donor: dict | None 
             pass
     runner = game.runner
     exe = os.path.expanduser(game.exe.strip())
-    args = shlex.split(game.args) if game.args.strip() else []
+    args = split_args(game.args)
     extra = dict(game.env)
     cwd = os.path.expanduser(game.workdir) if game.workdir else None
     prefix = os.path.expanduser(game.prefix) if game.prefix else ""
@@ -195,6 +203,8 @@ def plan(game: Game, steam: Steam, default_proton: str = "", donor: dict | None 
     if runner == "command":
         if not exe:
             raise LaunchError(_('Kein Befehl angegeben.'))
+        if cwd and not os.path.isdir(cwd):
+            cwd = None
         cmd = exe + ((" " + " ".join(shlex.quote(a) for a in args)) if args else "")
         if container:
             return mk(["/bin/sh", "-c", cmd], cmd, "host",

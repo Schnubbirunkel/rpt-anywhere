@@ -67,7 +67,7 @@ def diagnose(cfg) -> int:
     for lc in sorted(s.root.glob("userdata/*/config/localconfig.vdf")) if s.root else []:
         bk = list(lc.parent.glob("localconfig.vdf.rpta-backup-*"))
         print(_('localconfig: {name}  beschädigt={v1}  RPT-Sicherungen={v2}').format(name=lc.parent.parent.name, v1=localconfig_damaged(lc), v2=len(bk)))
-    print(_('Proton:'), ", ".join(t.name for t in s.proton_tools()) or "keins")
+    print(_('Proton:'), ", ".join(t.name for t in s.proton_tools()) or _("keins"))
     for t in s.proton_tools():
         if t.runtime_appid:
             print(_('  {name}: Steam Linux Runtime {appid} → {ep}').format(
@@ -100,7 +100,7 @@ def main(argv=None) -> int:
     if args.reset:
         from .donor_link import reset
         killed = reset(include_gui=True)
-        print("Beendet:" if killed else _('Keine laufenden RPT-Anywhere-Prozesse gefunden.'))
+        print(_("Beendet:") if killed else _('Keine laufenden RPT-Anywhere-Prozesse gefunden.'))
         for k in killed:
             print("  " + k)
         print(_('Steam sollte das Donor-Spiel jetzt nicht mehr als laufend anzeigen.'))
